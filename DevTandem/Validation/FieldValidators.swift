@@ -121,12 +121,16 @@ nonisolated enum FieldValidators {
         return result
     }
 
-    /// Lista de tecnologías válida: al menos 1, máximo 15, cada una de hasta 30 caracteres.
-    static func validatedTechnologies(_ raw: String) throws(ValidationError) -> [String] {
+    /// Lista de tecnologías válida: al menos 1, como máximo `maximum` (15 en el perfil),
+    /// cada una de hasta 30 caracteres.
+    static func validatedTechnologies(
+        _ raw: String,
+        maximum: Int = maximumTechnologies
+    ) throws(ValidationError) -> [String] {
         let technologies = parseTechnologies(raw)
         guard !technologies.isEmpty else { throw .emptyTechnologies }
-        guard technologies.count <= maximumTechnologies else {
-            throw .tooManyTechnologies(maximum: maximumTechnologies)
+        guard technologies.count <= maximum else {
+            throw .tooManyTechnologies(maximum: maximum)
         }
         if let tooLong = technologies.first(where: { textLength($0) > maximumTechnologyLength }) {
             throw .technologyTooLong(name: tooLong, maximum: maximumTechnologyLength)
