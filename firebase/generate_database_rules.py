@@ -2,8 +2,9 @@
 """Genera firebase/database.rules.json (reglas de Realtime Database de DevTándem).
 
 Los valores permitidos de cada opción se leen de los enums de Swift
-(DevTandem/Models/ProfileOptions.swift y UserRole.swift), no se escriben a mano.
-Los límites coinciden con FieldValidators.swift; DatabaseRulesTests comprueba ambas cosas.
+(DevTandem/Models/ProfileOptions.swift, UserRole.swift y Project.swift), no se escriben a mano.
+Los límites coinciden con FieldValidators.swift y ProjectLimits (ProjectForm.swift), y las
+consultas permitidas en /projects con ProjectQueries.swift; DatabaseRulesTests comprueba todo.
 
 Uso, desde la raíz del repositorio:
     python3 firebase/generate_database_rules.py
@@ -27,6 +28,17 @@ MAX_TECHNOLOGY = 30
 MAX_INVITE_CODE = 40
 GITHUB_PREFIX = "https://github.com/"
 MAX_GITHUB_USERNAME = 39
+
+# Proyectos (deben coincidir con ProjectLimits y ProjectQueries).
+MAX_PROJECT_TITLE = 80
+MAX_PROJECT_DESCRIPTION = 1000
+MAX_PROJECT_TECHNOLOGIES = 10
+MAX_MILESTONES = 5
+MAX_MILESTONE_TITLE = 80
+MAX_MILESTONE_DESCRIPTION = 500
+MIN_AMOUNT = 50
+MAX_AMOUNT = 20000
+MAX_OPEN_PROJECTS = 50
 
 
 def read_enum_cases(path: Path) -> dict:
@@ -93,7 +105,149 @@ def role_block_rule(roles: list) -> str:
     return "newData.hasChildren(['name', 'email', 'role', 'createdAt']) && (" + " || ".join(alternatives) + ")"
 
 
-def build_rules(options: dict, roles: list) -> dict:
+def role_of_author(role: str) -> str:
+    """El autor de la escritura tiene ese rol en su perfil."""
+    return f"root.child('users/' + auth.uid + '/role').val() == '{role}'"
+
+
+# El proyecto ya existía antes de esta escritura (root es el estado anterior).
+PROJECT_EXISTED = "root.child('projects/' + $projectId).exists()"
+
+
+def immutable(expression: str) -> str:
+    """Al crear vale lo que diga `expression`; después, el valor no puede cambiar."""
+    return f"{expression} && (!{PROJECT_EXISTED} || newData.val() == data.val())"
+
+
+def same_children(names: list) -> str:
+    """Después de crear, no se agregan ni quitan hijos (.validate no corre al borrar una hoja)."""
+    checks = " && ".join(f"newData.hasChild('{name}') == data.hasChild('{name}')" for name in names)
+    return f"(!{PROJECT_EXISTED} || ({checks}))"
+
+
+def project_text(minimum: int, maximum: int) -> str:
+    return f"newData.isString() && newData.val().length >= {minimum} && newData.val().length <= {maximum}"
+
+
+def projects_rules(project_status: list, escrow_status: list) -> dict:
+    reject_others = {".validate": False}
+    is_junior = role_of_author("junior")
+    is_client = role_of_author("client")
+
+    create = (
+        "(!data.exists()"
+        f" && {is_client}"
+        " && newData.child('clientId').val() == auth.uid"
+        " && newData.child('status').val() == 'open'"
+        " && !newData.hasChild('juniorId') && !newData.hasChild('juniorName') && !newData.hasChild('takenAt')"
+        " && newData.child('clientName').val() == root.child('users/' + auth.uid + '/name').val()"
+        " && newData.child('company').val() == root.child('users/' + auth.uid + '/client/company').val())"
+    )
+    take = (
+        "(data.exists()"
+        " && data.child('status').val() == 'open'"
+        f" && {is_junior}"
+        " && newData.child('status').val() == 'inProgress'"
+        " && newData.child('juniorId').val() == auth.uid"
+        " && newData.child('juniorName').val() == root.child('users/' + auth.uid + '/name').val())"
+    )
+
+    technology_indexes = [str(index) for index in range(MAX_PROJECT_TECHNOLOGIES)]
+    milestone_keys = [f"m{number}" for number in range(1, MAX_MILESTONES + 1)]
+
+    milestone_rules = {
+        ".validate": "newData.hasChildren(['m1']) && " + same_children(milestone_keys),
+        "$other": reject_others,
+    }
+    for number, key in enumerate(milestone_keys, start=1):
+        contiguous = "" if number == 1 else f" && newData.parent().hasChild('m{number - 1}')"
+        milestone_rules[key] = {
+            ".validate": "newData.hasChildren(['title', 'description', 'amount', 'status'])" + contiguous,
+            "title": {".validate": immutable(project_text(1, MAX_MILESTONE_TITLE))},
+            "description": {".validate": immutable(project_text(0, MAX_MILESTONE_DESCRIPTION))},
+            "amount": {
+                ".validate": immutable(
+                    f"newData.isNumber() && newData.val() % 1 == 0"
+                    f" && newData.val() >= {MIN_AMOUNT} && newData.val() <= {MAX_AMOUNT}"
+                )
+            },
+            # Al crear, todo hito empieza en custodia. Los cambios de estado llegan en la Sección 4.
+            "status": {
+                ".validate": one_of(escrow_status)
+                + f" && ((!{PROJECT_EXISTED} && newData.val() == 'funded')"
+                f" || ({PROJECT_EXISTED} && newData.val() == data.val()))"
+            },
+            "$other": reject_others,
+        }
+
+    return {
+        # Reglas basadas en consultas: solo se permiten estas tres (ver ProjectQueries.swift).
+        ".read": (
+            "auth != null && ("
+            "(query.orderByChild == 'clientId' && query.equalTo == auth.uid)"
+            " || (query.orderByChild == 'status' && query.equalTo == 'open'"
+            f" && query.limitToFirst != null && query.limitToFirst <= {MAX_OPEN_PROJECTS} && {is_junior})"
+            " || (query.orderByChild == 'juniorId' && query.equalTo == auth.uid))"
+        ),
+        ".indexOn": ["clientId", "status", "juniorId"],
+        "$projectId": {
+            ".read": (
+                "auth != null && (data.child('clientId').val() == auth.uid"
+                " || data.child('juniorId').val() == auth.uid"
+                f" || (data.child('status').val() == 'open' && {is_junior}))"
+            ),
+            # Solo dos caminos: el cliente crea, o un junior toma un proyecto abierto. Nadie borra.
+            ".write": f"auth != null && newData.exists() && ({create} || {take})",
+            ".validate": (
+                "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description',"
+                " 'technologies', 'status', 'createdAt', 'milestones'])"
+                " && (newData.child('status').val() == 'open' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt']))"
+                " && (!data.hasChild('juniorId') || newData.hasChild('juniorId'))"
+                " && (!data.hasChild('juniorName') || newData.hasChild('juniorName'))"
+                " && (!data.hasChild('takenAt') || newData.hasChild('takenAt'))"
+            ),
+            "clientId": {".validate": immutable("newData.isString()")},
+            "clientName": {".validate": immutable(project_text(1, MAX_NAME))},
+            "company": {".validate": immutable(project_text(1, MAX_COMPANY))},
+            "title": {".validate": immutable(project_text(1, MAX_PROJECT_TITLE))},
+            "description": {".validate": immutable(project_text(1, MAX_PROJECT_DESCRIPTION))},
+            "technologies": {
+                ".validate": (
+                    f"newData.hasChild('0') && !newData.hasChild('{MAX_PROJECT_TECHNOLOGIES}') && "
+                    + same_children(technology_indexes)
+                ),
+                "$index": {".validate": immutable(text_up_to(MAX_TECHNOLOGY))},
+            },
+            "status": {
+                ".validate": one_of(project_status)
+                + f" && ((!{PROJECT_EXISTED} && newData.val() == 'open')"
+                f" || ({PROJECT_EXISTED} && (newData.val() == data.val()"
+                " || (data.val() == 'open' && newData.val() == 'inProgress'))))"
+            },
+            "createdAt": {
+                ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now)"
+                " || (data.exists() && newData.val() == data.val()))"
+            },
+            "juniorId": {
+                ".validate": "newData.isString() && ((!data.exists() && newData.val() == auth.uid)"
+                " || (data.exists() && newData.val() == data.val()))"
+            },
+            "juniorName": {
+                ".validate": f"{project_text(1, MAX_NAME)}"
+                " && ((!data.exists() && newData.val() == root.child('users/' + auth.uid + '/name').val())"
+                " || (data.exists() && newData.val() == data.val()))"
+            },
+            "takenAt": {
+                ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now)"
+                " || (data.exists() && newData.val() == data.val()))"
+            },
+            "milestones": milestone_rules,
+            "$other": reject_others,
+        },
+    }
+
+
+def build_rules(options: dict, roles: list, project_enums: dict) -> dict:
     reject_others = {".validate": False}
     return {
         "rules": {
@@ -153,6 +307,7 @@ def build_rules(options: dict, roles: list) -> dict:
                     "$other": reject_others,
                 }
             },
+            "projects": projects_rules(project_enums["ProjectStatus"], project_enums["EscrowStatus"]),
         }
     }
 
@@ -166,7 +321,12 @@ def main() -> None:
     if missing or not roles:
         sys.exit(f"Faltan enums: {sorted(missing) or 'UserRole'}")
 
-    rules = build_rules(options, roles)
+    project_enums = read_enum_cases(MODELS / "Project.swift")
+    missing_projects = {"ProjectStatus", "EscrowStatus"} - project_enums.keys()
+    if missing_projects:
+        sys.exit(f"Faltan enums: {sorted(missing_projects)}")
+
+    rules = build_rules(options, roles, project_enums)
     OUTPUT.write_text(json.dumps(rules, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Reglas escritas en {OUTPUT.relative_to(ROOT)}")
 
