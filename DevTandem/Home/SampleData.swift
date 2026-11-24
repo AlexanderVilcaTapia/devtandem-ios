@@ -13,31 +13,7 @@ import Foundation
 
 // MARK: - Cliente
 
-/// Estado del pago en custodia (escrow) de un hito. Los pagos de DevTándem son simulados.
-nonisolated enum EscrowStatus: CaseIterable, Equatable {
-    /// El cliente depositó el monto; queda retenido hasta aprobar el hito.
-    case funded
-    /// El junior entregó y el mentor está revisando el código.
-    case inReview
-    /// El hito se aprobó y el pago se liberó al junior.
-    case released
-
-    var title: String {
-        switch self {
-        case .funded: return "En custodia"
-        case .inReview: return "En revisión del mentor"
-        case .released: return "Liberado"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .funded: return "lock.fill"
-        case .inReview: return "magnifyingglass"
-        case .released: return "checkmark.circle.fill"
-        }
-    }
-}
+// `EscrowStatus` está en Models/Project.swift: lo comparten los datos reales y los de muestra.
 
 nonisolated struct SampleMilestone: Identifiable, Equatable {
     let id: String
