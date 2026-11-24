@@ -81,6 +81,66 @@ final class PreviewProfileRepository: ProfileRepository {
     func discardPendingWrites() {}
 }
 
+/// Repositorio de proyectos sin Firebase, para los #Preview: lista fija y escrituras que siempre funcionan.
+final class PreviewProjectRepository: ProjectRepository {
+    private let projects: [Project]
+
+    init(projects: [Project] = []) {
+        self.projects = projects
+    }
+
+    func create(_ record: ProjectRecord) async throws(RemoteDataError) -> String {
+        "proyecto-vista-previa"
+    }
+
+    func projects(matching query: ProjectQuery) -> AsyncStream<ProjectListEvent> {
+        let projects = projects
+        return AsyncStream { continuation in
+            continuation.yield(.loaded(projects))
+        }
+    }
+
+    func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {}
+}
+
+extension Project {
+    /// Proyectos ficticios para los #Preview.
+    static let previewProjects: [Project] = [
+        Project(id: "vista-1", record: ProjectRecord(
+            clientId: "uid-vista-previa",
+            clientName: "Rosa Quispe Huamán",
+            company: "Panadería Santa Rosita",
+            title: "Tienda en línea de panes y postres",
+            description: "Catálogo con fotos, carrito y pedidos para recoger en tienda.",
+            technologies: ["Swift", "SwiftUI", "Firebase"],
+            status: .inProgress,
+            createdAt: Date(timeIntervalSince1970: 1_790_000_000),
+            juniorId: "uid-junior",
+            juniorName: "Diego Mamani",
+            takenAt: Date(timeIntervalSince1970: 1_790_100_000),
+            milestones: [
+                Milestone(title: "Catálogo de productos", description: "", amount: 600, status: .released),
+                Milestone(title: "Carrito y pedidos", description: "Con resumen del pedido.", amount: 900, status: .inReview),
+                Milestone(title: "Panel de administración", description: "", amount: 700, status: .funded)
+            ]
+        )),
+        Project(id: "vista-2", record: ProjectRecord(
+            clientId: "uid-vista-previa",
+            clientName: "Rosa Quispe Huamán",
+            company: "Panadería Santa Rosita",
+            title: "Página de reservas para cumpleaños",
+            description: "Formulario de reservas con confirmación por correo.",
+            technologies: ["React", "Firebase"],
+            status: .open,
+            createdAt: Date(timeIntervalSince1970: 1_790_200_000),
+            milestones: [
+                Milestone(title: "Diseño y maqueta", description: "", amount: 350, status: .funded),
+                Milestone(title: "Formulario de reservas", description: "", amount: 450, status: .funded)
+            ]
+        ))
+    ]
+}
+
 extension AccountService {
     /// `AccountService` para los #Preview: no usa Firebase.
     static func preview() -> AccountService {
