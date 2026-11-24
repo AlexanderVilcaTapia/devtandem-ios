@@ -129,6 +129,11 @@ final class AccountService {
         try auth.signOut()
     }
 
+    /// uid del usuario con sesión abierta, o nil si no hay sesión (lo usan las pantallas de proyectos).
+    var currentUserID: String? {
+        auth.currentUserID
+    }
+
     /// Cierra la sesión cuando ya hay otro error que mostrar: si falla, solo se registra.
     private func signOutQuietly() {
         do throws(AccountError) {
