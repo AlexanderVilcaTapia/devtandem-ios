@@ -2,7 +2,8 @@
 """Genera firebase/database.rules.json (reglas de Realtime Database de DevTándem).
 
 Los valores permitidos de cada opción se leen de los enums de Swift
-(DevTandem/Models/ProfileOptions.swift, UserRole.swift y Project.swift), no se escriben a mano.
+(DevTandem/Models/ProfileOptions.swift, UserRole.swift y Project.swift) y los ids del banco de
+tecnologías de DevTandem/Models/Technology.swift; no se escriben a mano.
 Los límites coinciden con FieldValidators.swift y ProjectLimits (ProjectForm.swift), y las
 consultas permitidas en /projects con ProjectQueries.swift; DatabaseRulesTests comprueba todo.
 
@@ -37,7 +38,10 @@ MAX_MILESTONE_TITLE = 80
 MAX_MILESTONE_DESCRIPTION = 500
 MIN_AMOUNT = 50
 MAX_AMOUNT = 20000
-MAX_OPEN_PROJECTS = 50
+MAX_QUERY_RESULTS = 50
+MAX_TECH_STACK = 8
+# Formato de un id del banco: sin '.' ni '#', que Realtime Database prohíbe en las claves.
+TECH_ID_PATTERN = r"[a-z0-9+_-]{1,30}"
 
 
 def read_enum_cases(path: Path) -> dict:
@@ -61,6 +65,27 @@ def read_enum_cases(path: Path) -> dict:
             sys.exit(f"No se encontraron casos en {name}")
         enums[name] = cases
     return enums
+
+
+def read_technologies(path: Path) -> tuple:
+    """Devuelve (ids, ids_ios) del banco `TechnologyBank.all`, en su orden.
+
+    Cada tecnología va en una línea `Technology(id: "…", name: "…", category: .…, aliases: […])`.
+    """
+    source = path.read_text(encoding="utf-8")
+    entries = re.findall(r'Technology\(id:\s*"([^"]+)",\s*name:\s*"[^"]*",\s*category:\s*\.(\w+)', source)
+    if not entries:
+        sys.exit(f"No se encontraron tecnologías en {path}")
+    ids = [identifier for identifier, _ in entries]
+    for identifier in ids:
+        if not re.fullmatch(TECH_ID_PATTERN, identifier):
+            sys.exit(f"Id de tecnología inválido para una clave de Firebase: {identifier!r}")
+    if len(set(ids)) != len(ids):
+        sys.exit("Hay ids de tecnología repetidos en el banco")
+    ios = [identifier for identifier, category in entries if category == "ios"]
+    if not ios:
+        sys.exit("El banco no tiene tecnologías iOS")
+    return ids, ios
 
 
 def one_of(values: list) -> str:
@@ -128,27 +153,66 @@ def project_text(minimum: int, maximum: int) -> str:
     return f"newData.isString() && newData.val().length >= {minimum} && newData.val().length <= {maximum}"
 
 
-def projects_rules(project_status: list, escrow_status: list) -> dict:
-    reject_others = {".validate": False}
-    is_junior = role_of_author("junior")
-    is_client = role_of_author("client")
+def tech_stack_rules(technology_ids: list, ios_ids: list) -> dict:
+    """Stack `{techId: true}`: solo ids del banco, de 1 a MAX_TECH_STACK, con al menos uno iOS.
 
+    Las reglas no tienen una función para contar hijos: se cuenta con el operador ternario
+    sobre cada id del banco.
+    """
+    count = " + ".join(f"(newData.hasChild('{identifier}') ? 1 : 0)" for identifier in technology_ids)
+    has_ios = " || ".join(f"newData.hasChild('{identifier}')" for identifier in ios_ids)
+    unchanged = " && ".join(
+        f"newData.hasChild('{identifier}') == data.hasChild('{identifier}')" for identifier in technology_ids
+    )
+    rules = {
+        ".validate": (
+            f"({count}) >= 1 && ({count}) <= {MAX_TECH_STACK}"
+            f" && ({has_ios})"
+            # Una vez definido, el stack no cambia (.validate no corre al borrar una hoja).
+            f" && (!data.exists() || ({unchanged}))"
+        ),
+        "$other": {".validate": False},
+    }
+    for identifier in technology_ids:
+        rules[identifier] = {".validate": "newData.isBoolean() && newData.val() == true"}
+    return rules
+
+
+def projects_rules(project_status: list, escrow_status: list, technology_ids: list, ios_ids: list) -> dict:
+    reject_others = {".validate": False}
+    is_client = role_of_author("client")
+    is_mentor = role_of_author("mentor")
+    is_junior = role_of_author("junior")
+    author_name = "root.child('users/' + auth.uid + '/name').val()"
+
+    # Una regla por transición del flujo: crear (cliente), evaluar (mentor) y tomar (junior).
     create = (
         "(!data.exists()"
         f" && {is_client}"
         " && newData.child('clientId').val() == auth.uid"
         " && newData.child('status').val() == 'open'"
+        " && !newData.hasChild('mentorId') && !newData.hasChild('mentorName') && !newData.hasChild('techStack')"
         " && !newData.hasChild('juniorId') && !newData.hasChild('juniorName') && !newData.hasChild('takenAt')"
-        " && newData.child('clientName').val() == root.child('users/' + auth.uid + '/name').val()"
+        f" && newData.child('clientName').val() == {author_name}"
         " && newData.child('company').val() == root.child('users/' + auth.uid + '/client/company').val())"
+    )
+    evaluate = (
+        "(data.exists()"
+        " && data.child('status').val() == 'open'"
+        f" && {is_mentor}"
+        " && newData.child('status').val() == 'evaluated'"
+        " && newData.child('mentorId').val() == auth.uid"
+        f" && newData.child('mentorName').val() == {author_name}"
+        " && newData.hasChild('techStack')"
+        " && !newData.hasChild('juniorId'))"
     )
     take = (
         "(data.exists()"
-        " && data.child('status').val() == 'open'"
+        " && data.child('status').val() == 'evaluated'"
         f" && {is_junior}"
         " && newData.child('status').val() == 'inProgress'"
         " && newData.child('juniorId').val() == auth.uid"
-        " && newData.child('juniorName').val() == root.child('users/' + auth.uid + '/name').val())"
+        f" && newData.child('juniorName').val() == {author_name})"
     )
 
     milestone_keys = [f"m{number}" for number in range(1, MAX_MILESTONES + 1)]
@@ -169,7 +233,7 @@ def projects_rules(project_status: list, escrow_status: list) -> dict:
                     f" && newData.val() >= {MIN_AMOUNT} && newData.val() <= {MAX_AMOUNT}"
                 )
             },
-            # Al crear, todo hito empieza en custodia. Los cambios de estado llegan en la Sección 4.
+            # Al crear, todo hito empieza en custodia. Los cambios de estado llegan con la entrega de hitos.
             "status": {
                 ".validate": one_of(escrow_status)
                 + f" && ((!{PROJECT_EXISTED} && newData.val() == 'funded')"
@@ -178,31 +242,50 @@ def projects_rules(project_status: list, escrow_status: list) -> dict:
             "$other": reject_others,
         }
 
+    def written_once(expression: str) -> str:
+        """Se escribe una sola vez con `expression` y después no cambia."""
+        return f"(!data.exists() && {expression}) || (data.exists() && newData.val() == data.val())"
+
+    def query(field: str, value: str, extra: str = "") -> str:
+        """Consulta permitida: campo, valor exacto y límite (y una condición extra, como el rol)."""
+        condition = (
+            f"query.orderByChild == '{field}' && query.equalTo == {value}"
+            f" && query.limitToFirst != null && query.limitToFirst <= {MAX_QUERY_RESULTS}"
+        )
+        return f"({condition}{' && ' + extra if extra else ''})"
+
+    allowed_queries = [
+        query("clientId", "auth.uid"),
+        query("status", "'open'", is_mentor),
+        query("mentorId", "auth.uid"),
+        query("status", "'evaluated'", is_junior),
+        query("juniorId", "auth.uid"),
+    ]
+
     return {
-        # Reglas basadas en consultas: solo se permiten estas tres (ver ProjectQueries.swift).
-        ".read": (
-            "auth != null && ("
-            "(query.orderByChild == 'clientId' && query.equalTo == auth.uid)"
-            " || (query.orderByChild == 'status' && query.equalTo == 'open'"
-            f" && query.limitToFirst != null && query.limitToFirst <= {MAX_OPEN_PROJECTS} && {is_junior})"
-            " || (query.orderByChild == 'juniorId' && query.equalTo == auth.uid))"
-        ),
-        ".indexOn": ["clientId", "status", "juniorId"],
+        # Reglas basadas en consultas: solo se permiten las de ProjectQueries.swift.
+        ".read": "auth != null && (" + " || ".join(allowed_queries) + ")",
+        ".indexOn": ["clientId", "status", "mentorId", "juniorId"],
         "$projectId": {
             ".read": (
                 "auth != null && (data.child('clientId').val() == auth.uid"
+                " || data.child('mentorId').val() == auth.uid"
                 " || data.child('juniorId').val() == auth.uid"
-                f" || (data.child('status').val() == 'open' && {is_junior}))"
+                f" || (data.child('status').val() == 'open' && {is_mentor})"
+                f" || (data.child('status').val() == 'evaluated' && {is_junior}))"
             ),
-            # Solo dos caminos: el cliente crea, o un junior toma un proyecto abierto. Nadie borra.
-            ".write": f"auth != null && newData.exists() && ({create} || {take})",
+            # Solo tres caminos: el cliente crea, un mentor evalúa y un junior toma. Nadie borra.
+            ".write": f"auth != null && newData.exists() && ({create} || {evaluate} || {take})",
             ".validate": (
                 "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description',"
                 " 'status', 'createdAt', 'milestones'])"
-                " && (newData.child('status').val() == 'open' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt']))"
-                " && (!data.hasChild('juniorId') || newData.hasChild('juniorId'))"
-                " && (!data.hasChild('juniorName') || newData.hasChild('juniorName'))"
-                " && (!data.hasChild('takenAt') || newData.hasChild('takenAt'))"
+                " && (newData.child('status').val() == 'open' || newData.hasChildren(['mentorId', 'mentorName', 'techStack']))"
+                " && (newData.child('status').val() == 'open' || newData.child('status').val() == 'evaluated'"
+                " || newData.hasChildren(['juniorId', 'juniorName', 'takenAt']))"
+                + "".join(
+                    f" && (!data.hasChild('{field}') || newData.hasChild('{field}'))"
+                    for field in ["mentorId", "mentorName", "techStack", "juniorId", "juniorName", "takenAt"]
+                )
             ),
             "clientId": {".validate": immutable("newData.isString()")},
             "clientName": {".validate": immutable(project_text(1, MAX_NAME))},
@@ -213,32 +296,27 @@ def projects_rules(project_status: list, escrow_status: list) -> dict:
                 ".validate": one_of(project_status)
                 + f" && ((!{PROJECT_EXISTED} && newData.val() == 'open')"
                 f" || ({PROJECT_EXISTED} && (newData.val() == data.val()"
-                " || (data.val() == 'open' && newData.val() == 'inProgress'))))"
+                " || (data.val() == 'open' && newData.val() == 'evaluated')"
+                " || (data.val() == 'evaluated' && newData.val() == 'inProgress'))))"
             },
-            "createdAt": {
-                ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now)"
-                " || (data.exists() && newData.val() == data.val()))"
+            "createdAt": {".validate": "newData.isNumber() && (" + written_once("newData.val() == now") + ")"},
+            "mentorId": {".validate": "newData.isString() && (" + written_once("newData.val() == auth.uid") + ")"},
+            "mentorName": {
+                ".validate": f"{project_text(1, MAX_NAME)} && (" + written_once(f"newData.val() == {author_name}") + ")"
             },
-            "juniorId": {
-                ".validate": "newData.isString() && ((!data.exists() && newData.val() == auth.uid)"
-                " || (data.exists() && newData.val() == data.val()))"
-            },
+            "techStack": tech_stack_rules(technology_ids, ios_ids),
+            "juniorId": {".validate": "newData.isString() && (" + written_once("newData.val() == auth.uid") + ")"},
             "juniorName": {
-                ".validate": f"{project_text(1, MAX_NAME)}"
-                " && ((!data.exists() && newData.val() == root.child('users/' + auth.uid + '/name').val())"
-                " || (data.exists() && newData.val() == data.val()))"
+                ".validate": f"{project_text(1, MAX_NAME)} && (" + written_once(f"newData.val() == {author_name}") + ")"
             },
-            "takenAt": {
-                ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now)"
-                " || (data.exists() && newData.val() == data.val()))"
-            },
+            "takenAt": {".validate": "newData.isNumber() && (" + written_once("newData.val() == now") + ")"},
             "milestones": milestone_rules,
             "$other": reject_others,
         },
     }
 
 
-def build_rules(options: dict, roles: list, project_enums: dict) -> dict:
+def build_rules(options: dict, roles: list, project_enums: dict, technologies: tuple) -> dict:
     reject_others = {".validate": False}
     return {
         "rules": {
@@ -298,7 +376,9 @@ def build_rules(options: dict, roles: list, project_enums: dict) -> dict:
                     "$other": reject_others,
                 }
             },
-            "projects": projects_rules(project_enums["ProjectStatus"], project_enums["EscrowStatus"]),
+            "projects": projects_rules(
+                project_enums["ProjectStatus"], project_enums["EscrowStatus"], technologies[0], technologies[1]
+            ),
         }
     }
 
@@ -317,7 +397,8 @@ def main() -> None:
     if missing_projects:
         sys.exit(f"Faltan enums: {sorted(missing_projects)}")
 
-    rules = build_rules(options, roles, project_enums)
+    technologies = read_technologies(MODELS / "Technology.swift")
+    rules = build_rules(options, roles, project_enums, technologies)
     OUTPUT.write_text(json.dumps(rules, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Reglas escritas en {OUTPUT.relative_to(ROOT)}")
 

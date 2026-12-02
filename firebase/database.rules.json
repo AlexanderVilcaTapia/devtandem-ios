@@ -92,16 +92,17 @@
       }
     },
     "projects": {
-      ".read": "auth != null && ((query.orderByChild == 'clientId' && query.equalTo == auth.uid) || (query.orderByChild == 'status' && query.equalTo == 'open' && query.limitToFirst != null && query.limitToFirst <= 50 && root.child('users/' + auth.uid + '/role').val() == 'junior') || (query.orderByChild == 'juniorId' && query.equalTo == auth.uid))",
+      ".read": "auth != null && ((query.orderByChild == 'clientId' && query.equalTo == auth.uid && query.limitToFirst != null && query.limitToFirst <= 50) || (query.orderByChild == 'status' && query.equalTo == 'open' && query.limitToFirst != null && query.limitToFirst <= 50 && root.child('users/' + auth.uid + '/role').val() == 'mentor') || (query.orderByChild == 'mentorId' && query.equalTo == auth.uid && query.limitToFirst != null && query.limitToFirst <= 50) || (query.orderByChild == 'status' && query.equalTo == 'evaluated' && query.limitToFirst != null && query.limitToFirst <= 50 && root.child('users/' + auth.uid + '/role').val() == 'junior') || (query.orderByChild == 'juniorId' && query.equalTo == auth.uid && query.limitToFirst != null && query.limitToFirst <= 50))",
       ".indexOn": [
         "clientId",
         "status",
+        "mentorId",
         "juniorId"
       ],
       "$projectId": {
-        ".read": "auth != null && (data.child('clientId').val() == auth.uid || data.child('juniorId').val() == auth.uid || (data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'junior'))",
-        ".write": "auth != null && newData.exists() && ((!data.exists() && root.child('users/' + auth.uid + '/role').val() == 'client' && newData.child('clientId').val() == auth.uid && newData.child('status').val() == 'open' && !newData.hasChild('juniorId') && !newData.hasChild('juniorName') && !newData.hasChild('takenAt') && newData.child('clientName').val() == root.child('users/' + auth.uid + '/name').val() && newData.child('company').val() == root.child('users/' + auth.uid + '/client/company').val()) || (data.exists() && data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'junior' && newData.child('status').val() == 'inProgress' && newData.child('juniorId').val() == auth.uid && newData.child('juniorName').val() == root.child('users/' + auth.uid + '/name').val()))",
-        ".validate": "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description', 'status', 'createdAt', 'milestones']) && (newData.child('status').val() == 'open' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt'])) && (!data.hasChild('juniorId') || newData.hasChild('juniorId')) && (!data.hasChild('juniorName') || newData.hasChild('juniorName')) && (!data.hasChild('takenAt') || newData.hasChild('takenAt'))",
+        ".read": "auth != null && (data.child('clientId').val() == auth.uid || data.child('mentorId').val() == auth.uid || data.child('juniorId').val() == auth.uid || (data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'mentor') || (data.child('status').val() == 'evaluated' && root.child('users/' + auth.uid + '/role').val() == 'junior'))",
+        ".write": "auth != null && newData.exists() && ((!data.exists() && root.child('users/' + auth.uid + '/role').val() == 'client' && newData.child('clientId').val() == auth.uid && newData.child('status').val() == 'open' && !newData.hasChild('mentorId') && !newData.hasChild('mentorName') && !newData.hasChild('techStack') && !newData.hasChild('juniorId') && !newData.hasChild('juniorName') && !newData.hasChild('takenAt') && newData.child('clientName').val() == root.child('users/' + auth.uid + '/name').val() && newData.child('company').val() == root.child('users/' + auth.uid + '/client/company').val()) || (data.exists() && data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'mentor' && newData.child('status').val() == 'evaluated' && newData.child('mentorId').val() == auth.uid && newData.child('mentorName').val() == root.child('users/' + auth.uid + '/name').val() && newData.hasChild('techStack') && !newData.hasChild('juniorId')) || (data.exists() && data.child('status').val() == 'evaluated' && root.child('users/' + auth.uid + '/role').val() == 'junior' && newData.child('status').val() == 'inProgress' && newData.child('juniorId').val() == auth.uid && newData.child('juniorName').val() == root.child('users/' + auth.uid + '/name').val()))",
+        ".validate": "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description', 'status', 'createdAt', 'milestones']) && (newData.child('status').val() == 'open' || newData.hasChildren(['mentorId', 'mentorName', 'techStack'])) && (newData.child('status').val() == 'open' || newData.child('status').val() == 'evaluated' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt'])) && (!data.hasChild('mentorId') || newData.hasChild('mentorId')) && (!data.hasChild('mentorName') || newData.hasChild('mentorName')) && (!data.hasChild('techStack') || newData.hasChild('techStack')) && (!data.hasChild('juniorId') || newData.hasChild('juniorId')) && (!data.hasChild('juniorName') || newData.hasChild('juniorName')) && (!data.hasChild('takenAt') || newData.hasChild('takenAt'))",
         "clientId": {
           ".validate": "newData.isString() && (!root.child('projects/' + $projectId).exists() || newData.val() == data.val())"
         },
@@ -118,10 +119,151 @@
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 1000 && (!root.child('projects/' + $projectId).exists() || newData.val() == data.val())"
         },
         "status": {
-          ".validate": "newData.isString() && newData.val().matches(/^(open|evaluated|inProgress|completed)$/) && ((!root.child('projects/' + $projectId).exists() && newData.val() == 'open') || (root.child('projects/' + $projectId).exists() && (newData.val() == data.val() || (data.val() == 'open' && newData.val() == 'inProgress'))))"
+          ".validate": "newData.isString() && newData.val().matches(/^(open|evaluated|inProgress|completed)$/) && ((!root.child('projects/' + $projectId).exists() && newData.val() == 'open') || (root.child('projects/' + $projectId).exists() && (newData.val() == data.val() || (data.val() == 'open' && newData.val() == 'evaluated') || (data.val() == 'evaluated' && newData.val() == 'inProgress'))))"
         },
         "createdAt": {
           ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now) || (data.exists() && newData.val() == data.val()))"
+        },
+        "mentorId": {
+          ".validate": "newData.isString() && ((!data.exists() && newData.val() == auth.uid) || (data.exists() && newData.val() == data.val()))"
+        },
+        "mentorName": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80 && ((!data.exists() && newData.val() == root.child('users/' + auth.uid + '/name').val()) || (data.exists() && newData.val() == data.val()))"
+        },
+        "techStack": {
+          ".validate": "((newData.hasChild('swift') ? 1 : 0) + (newData.hasChild('swiftui') ? 1 : 0) + (newData.hasChild('uikit') ? 1 : 0) + (newData.hasChild('objective-c') ? 1 : 0) + (newData.hasChild('coredata') ? 1 : 0) + (newData.hasChild('swiftdata') ? 1 : 0) + (newData.hasChild('combine') ? 1 : 0) + (newData.hasChild('xctest') ? 1 : 0) + (newData.hasChild('kotlin') ? 1 : 0) + (newData.hasChild('flutter') ? 1 : 0) + (newData.hasChild('dart') ? 1 : 0) + (newData.hasChild('react-native') ? 1 : 0) + (newData.hasChild('jetpack-compose') ? 1 : 0) + (newData.hasChild('javascript') ? 1 : 0) + (newData.hasChild('typescript') ? 1 : 0) + (newData.hasChild('react') ? 1 : 0) + (newData.hasChild('angular') ? 1 : 0) + (newData.hasChild('vue') ? 1 : 0) + (newData.hasChild('html') ? 1 : 0) + (newData.hasChild('css') ? 1 : 0) + (newData.hasChild('nodejs') ? 1 : 0) + (newData.hasChild('php') ? 1 : 0) + (newData.hasChild('laravel') ? 1 : 0) + (newData.hasChild('java') ? 1 : 0) + (newData.hasChild('spring') ? 1 : 0) + (newData.hasChild('python') ? 1 : 0) + (newData.hasChild('django') ? 1 : 0) + (newData.hasChild('cpp') ? 1 : 0) + (newData.hasChild('csharp') ? 1 : 0) + (newData.hasChild('dotnet') ? 1 : 0) + (newData.hasChild('go') ? 1 : 0) + (newData.hasChild('ruby') ? 1 : 0) + (newData.hasChild('rails') ? 1 : 0) + (newData.hasChild('sql') ? 1 : 0) + (newData.hasChild('postgresql') ? 1 : 0) + (newData.hasChild('mysql') ? 1 : 0) + (newData.hasChild('mongodb') ? 1 : 0) + (newData.hasChild('firebase') ? 1 : 0) + (newData.hasChild('rest-api') ? 1 : 0) + (newData.hasChild('github-api') ? 1 : 0) + (newData.hasChild('graphql') ? 1 : 0) + (newData.hasChild('git') ? 1 : 0) + (newData.hasChild('docker') ? 1 : 0)) >= 1 && ((newData.hasChild('swift') ? 1 : 0) + (newData.hasChild('swiftui') ? 1 : 0) + (newData.hasChild('uikit') ? 1 : 0) + (newData.hasChild('objective-c') ? 1 : 0) + (newData.hasChild('coredata') ? 1 : 0) + (newData.hasChild('swiftdata') ? 1 : 0) + (newData.hasChild('combine') ? 1 : 0) + (newData.hasChild('xctest') ? 1 : 0) + (newData.hasChild('kotlin') ? 1 : 0) + (newData.hasChild('flutter') ? 1 : 0) + (newData.hasChild('dart') ? 1 : 0) + (newData.hasChild('react-native') ? 1 : 0) + (newData.hasChild('jetpack-compose') ? 1 : 0) + (newData.hasChild('javascript') ? 1 : 0) + (newData.hasChild('typescript') ? 1 : 0) + (newData.hasChild('react') ? 1 : 0) + (newData.hasChild('angular') ? 1 : 0) + (newData.hasChild('vue') ? 1 : 0) + (newData.hasChild('html') ? 1 : 0) + (newData.hasChild('css') ? 1 : 0) + (newData.hasChild('nodejs') ? 1 : 0) + (newData.hasChild('php') ? 1 : 0) + (newData.hasChild('laravel') ? 1 : 0) + (newData.hasChild('java') ? 1 : 0) + (newData.hasChild('spring') ? 1 : 0) + (newData.hasChild('python') ? 1 : 0) + (newData.hasChild('django') ? 1 : 0) + (newData.hasChild('cpp') ? 1 : 0) + (newData.hasChild('csharp') ? 1 : 0) + (newData.hasChild('dotnet') ? 1 : 0) + (newData.hasChild('go') ? 1 : 0) + (newData.hasChild('ruby') ? 1 : 0) + (newData.hasChild('rails') ? 1 : 0) + (newData.hasChild('sql') ? 1 : 0) + (newData.hasChild('postgresql') ? 1 : 0) + (newData.hasChild('mysql') ? 1 : 0) + (newData.hasChild('mongodb') ? 1 : 0) + (newData.hasChild('firebase') ? 1 : 0) + (newData.hasChild('rest-api') ? 1 : 0) + (newData.hasChild('github-api') ? 1 : 0) + (newData.hasChild('graphql') ? 1 : 0) + (newData.hasChild('git') ? 1 : 0) + (newData.hasChild('docker') ? 1 : 0)) <= 8 && (newData.hasChild('swift') || newData.hasChild('swiftui') || newData.hasChild('uikit') || newData.hasChild('objective-c') || newData.hasChild('coredata') || newData.hasChild('swiftdata') || newData.hasChild('combine') || newData.hasChild('xctest')) && (!data.exists() || (newData.hasChild('swift') == data.hasChild('swift') && newData.hasChild('swiftui') == data.hasChild('swiftui') && newData.hasChild('uikit') == data.hasChild('uikit') && newData.hasChild('objective-c') == data.hasChild('objective-c') && newData.hasChild('coredata') == data.hasChild('coredata') && newData.hasChild('swiftdata') == data.hasChild('swiftdata') && newData.hasChild('combine') == data.hasChild('combine') && newData.hasChild('xctest') == data.hasChild('xctest') && newData.hasChild('kotlin') == data.hasChild('kotlin') && newData.hasChild('flutter') == data.hasChild('flutter') && newData.hasChild('dart') == data.hasChild('dart') && newData.hasChild('react-native') == data.hasChild('react-native') && newData.hasChild('jetpack-compose') == data.hasChild('jetpack-compose') && newData.hasChild('javascript') == data.hasChild('javascript') && newData.hasChild('typescript') == data.hasChild('typescript') && newData.hasChild('react') == data.hasChild('react') && newData.hasChild('angular') == data.hasChild('angular') && newData.hasChild('vue') == data.hasChild('vue') && newData.hasChild('html') == data.hasChild('html') && newData.hasChild('css') == data.hasChild('css') && newData.hasChild('nodejs') == data.hasChild('nodejs') && newData.hasChild('php') == data.hasChild('php') && newData.hasChild('laravel') == data.hasChild('laravel') && newData.hasChild('java') == data.hasChild('java') && newData.hasChild('spring') == data.hasChild('spring') && newData.hasChild('python') == data.hasChild('python') && newData.hasChild('django') == data.hasChild('django') && newData.hasChild('cpp') == data.hasChild('cpp') && newData.hasChild('csharp') == data.hasChild('csharp') && newData.hasChild('dotnet') == data.hasChild('dotnet') && newData.hasChild('go') == data.hasChild('go') && newData.hasChild('ruby') == data.hasChild('ruby') && newData.hasChild('rails') == data.hasChild('rails') && newData.hasChild('sql') == data.hasChild('sql') && newData.hasChild('postgresql') == data.hasChild('postgresql') && newData.hasChild('mysql') == data.hasChild('mysql') && newData.hasChild('mongodb') == data.hasChild('mongodb') && newData.hasChild('firebase') == data.hasChild('firebase') && newData.hasChild('rest-api') == data.hasChild('rest-api') && newData.hasChild('github-api') == data.hasChild('github-api') && newData.hasChild('graphql') == data.hasChild('graphql') && newData.hasChild('git') == data.hasChild('git') && newData.hasChild('docker') == data.hasChild('docker')))",
+          "$other": {
+            ".validate": false
+          },
+          "swift": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "swiftui": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "uikit": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "objective-c": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "coredata": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "swiftdata": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "combine": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "xctest": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "kotlin": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "flutter": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "dart": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "react-native": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "jetpack-compose": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "javascript": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "typescript": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "react": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "angular": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "vue": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "html": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "css": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "nodejs": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "php": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "laravel": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "java": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "spring": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "python": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "django": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "cpp": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "csharp": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "dotnet": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "go": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "ruby": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "rails": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "sql": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "postgresql": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "mysql": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "mongodb": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "firebase": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "rest-api": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "github-api": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "graphql": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "git": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          },
+          "docker": {
+            ".validate": "newData.isBoolean() && newData.val() == true"
+          }
         },
         "juniorId": {
           ".validate": "newData.isString() && ((!data.exists() && newData.val() == auth.uid) || (data.exists() && newData.val() == data.val()))"

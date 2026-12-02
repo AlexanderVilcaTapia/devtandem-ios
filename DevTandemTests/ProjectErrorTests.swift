@@ -41,25 +41,28 @@ struct ProjectErrorTests {
 
 struct ProjectQueriesTests {
 
-    @Test("El cliente consulta por su uid en clientId, sin límite")
+    @Test("El cliente consulta por su uid en clientId, con límite")
     func clientQuery() {
-        #expect(ProjectQueries.client(uid: "uid-1") == ProjectQuery(orderByChild: "clientId", equalTo: "uid-1", limitToFirst: nil))
+        #expect(ProjectQueries.client(uid: "uid-1") == ProjectQuery(orderByChild: "clientId", equalTo: "uid-1", limitToFirst: 50))
     }
 
-    @Test("Los disponibles se consultan por estado abierto con un máximo de 50")
+    @Test("Mentor y junior consultan por estado (open y evaluated) con un máximo de 50")
     func openQuery() {
-        #expect(ProjectQueries.open == ProjectQuery(orderByChild: "status", equalTo: "open", limitToFirst: 50))
+        #expect(ProjectQueries.mentorOpen == ProjectQuery(orderByChild: "status", equalTo: "open", limitToFirst: 50))
+        #expect(ProjectQueries.juniorAvailable == ProjectQuery(orderByChild: "status", equalTo: "evaluated", limitToFirst: 50))
     }
 
-    @Test("El junior consulta sus proyectos por juniorId")
+    @Test("Mentor y junior consultan sus proyectos por mentorId y juniorId")
     func juniorQuery() {
-        #expect(ProjectQueries.junior(uid: "uid-2") == ProjectQuery(orderByChild: "juniorId", equalTo: "uid-2", limitToFirst: nil))
+        #expect(ProjectQueries.mentor(uid: "uid-3") == ProjectQuery(orderByChild: "mentorId", equalTo: "uid-3", limitToFirst: 50))
+        #expect(ProjectQueries.junior(uid: "uid-2") == ProjectQuery(orderByChild: "juniorId", equalTo: "uid-2", limitToFirst: 50))
     }
 
     @Test("Los campos de las consultas son claves del contrato de ProjectRecord")
     func fieldsMatchContract() {
         #expect(ProjectQueries.clientIdField == ProjectRecord.CodingKeys.clientId.rawValue)
         #expect(ProjectQueries.statusField == ProjectRecord.CodingKeys.status.rawValue)
+        #expect(ProjectQueries.mentorIdField == ProjectRecord.CodingKeys.mentorId.rawValue)
         #expect(ProjectQueries.juniorIdField == ProjectRecord.CodingKeys.juniorId.rawValue)
     }
 }

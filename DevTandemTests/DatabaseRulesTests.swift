@@ -125,26 +125,38 @@ struct DatabaseRulesTests {
         }
     }
 
+    /// Texto que la regla de lectura exige para una consulta de la app: campo, valor y límite.
+    private func expectedClause(_ query: ProjectQuery, value: String) throws -> String {
+        let limit = try #require(query.limitToFirst, "Toda consulta de la app lleva límite")
+        return "query.orderByChild == '\(query.orderByChild)' && query.equalTo == \(value)"
+            + " && query.limitToFirst != null && query.limitToFirst <= \(limit)"
+    }
+
     @Test("La regla de lectura de /projects permite exactamente las consultas de la app")
     func projectQueriesMatchRules() throws {
         let read = try #require(try projectsNode()[".read"] as? String)
 
-        let client = ProjectQueries.client(uid: "auth.uid")
-        #expect(read.contains("query.orderByChild == '\(client.orderByChild)' && query.equalTo == auth.uid"))
+        // Consultas por uid: el valor de la regla es auth.uid.
+        for query in [ProjectQueries.client(uid: "x"), ProjectQueries.mentor(uid: "x"), ProjectQueries.junior(uid: "x")] {
+            #expect(read.contains(try expectedClause(query, value: "auth.uid")), "Falta la consulta por \(query.orderByChild)")
+        }
 
-        let open = ProjectQueries.open
-        #expect(read.contains("query.orderByChild == '\(open.orderByChild)' && query.equalTo == '\(open.equalTo)'"))
-        #expect(read.contains("query.limitToFirst <= \(try #require(open.limitToFirst))"))
-        #expect(read.contains("'/role').val() == 'junior'"), "Solo los juniors ven los proyectos abiertos")
-
-        let junior = ProjectQueries.junior(uid: "auth.uid")
-        #expect(read.contains("query.orderByChild == '\(junior.orderByChild)' && query.equalTo == auth.uid"))
+        // Consultas por estado: solo el rol que corresponde.
+        let mentorOpen = try expectedClause(ProjectQueries.mentorOpen, value: "'\(ProjectQueries.mentorOpen.equalTo)'")
+        #expect(read.contains(mentorOpen + " && root.child('users/' + auth.uid + '/role').val() == 'mentor'"),
+                "Solo los mentores ven los proyectos abiertos")
+        let juniorAvailable = try expectedClause(ProjectQueries.juniorAvailable, value: "'\(ProjectQueries.juniorAvailable.equalTo)'")
+        #expect(read.contains(juniorAvailable + " && root.child('users/' + auth.uid + '/role').val() == 'junior'"),
+                "Solo los juniors ven los proyectos evaluados")
     }
 
     @Test("Hay índices para cada campo que se consulta")
     func projectIndexes() throws {
         let indexes = try #require(try projectsNode()[".indexOn"] as? [String])
-        #expect(Set(indexes) == [ProjectQueries.clientIdField, ProjectQueries.statusField, ProjectQueries.juniorIdField])
+        #expect(Set(indexes) == [
+            ProjectQueries.clientIdField, ProjectQueries.statusField,
+            ProjectQueries.mentorIdField, ProjectQueries.juniorIdField
+        ])
     }
 
     @Test("Los límites de proyecto e hitos son los mismos que valida la app")
@@ -152,6 +164,21 @@ struct DatabaseRulesTests {
         #expect(try projectRule(at: ["title"]).contains("length <= \(ProjectLimits.maximumTitleLength)"))
         #expect(try projectRule(at: ["description"]).contains("length <= \(ProjectLimits.maximumDescriptionLength)"))
         #expect(try projectRule(at: ["clientName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
+        #expect(try projectRule(at: ["mentorName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
+
+        // Stack: solo ids del banco, contados con el ternario, de 1 al máximo y con al menos uno iOS.
+        let techStack = try #require(try projectsNode()["$projectId"] as? [String: Any])["techStack"] as? [String: Any]
+        let stackKeys = Set(try #require(techStack).keys.filter { !$0.hasPrefix("$") && !$0.hasPrefix(".") })
+        #expect(stackKeys == Set(TechnologyBank.all.map(\.id)), "La regla del stack debe tener exactamente los ids del banco")
+        #expect(techStack?["$other"] != nil)
+        let stackRule = try projectRule(at: ["techStack"])
+        #expect(stackRule.contains(") >= 1 && ("))
+        #expect(stackRule.contains(") <= \(ProjectLimits.maximumTechnologies)"))
+        for id in TechnologyBank.iosIDs {
+            #expect(stackRule.contains("newData.hasChild('\(id)') ||") || stackRule.contains("newData.hasChild('\(id)'))"),
+                    "Falta la tecnología iOS \(id) en la exigencia iOS")
+        }
+        #expect(try projectRule(at: ["techStack", "swift"]).contains("newData.val() == true"))
         #expect(try projectRule(at: ["company"]).contains("length <= \(FieldValidators.maximumCompanyLength)"))
 
         let amount = try projectRule(at: ["milestones", "m1", "amount"])
@@ -173,16 +200,24 @@ struct DatabaseRulesTests {
         }
     }
 
-    @Test("Crear lo hace el cliente dueño; tomar, un junior sobre un proyecto abierto; nadie borra")
+    @Test("Crear lo hace el cliente dueño; evaluar, un mentor; tomar, un junior; nadie borra")
     func projectWriteRule() throws {
         let write = try projectRule(at: [], key: ".write")
         #expect(write.contains("newData.exists()"))
         #expect(write.contains("'/role').val() == 'client' && newData.child('clientId').val() == auth.uid"))
-        #expect(write.contains("data.child('status').val() == 'open'"))
-        #expect(write.contains("newData.child('juniorId').val() == auth.uid"))
+        #expect(write.contains("data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'mentor'"
+                               + " && newData.child('status').val() == 'evaluated' && newData.child('mentorId').val() == auth.uid"))
+        #expect(write.contains("data.child('status').val() == 'evaluated' && root.child('users/' + auth.uid + '/role').val() == 'junior'"
+                               + " && newData.child('status').val() == 'inProgress' && newData.child('juniorId').val() == auth.uid"))
+
+        let status = try projectRule(at: ["status"])
+        #expect(status.contains("(data.val() == 'open' && newData.val() == 'evaluated')"))
+        #expect(status.contains("(data.val() == 'evaluated' && newData.val() == 'inProgress')"))
     }
 
-    @Test("Los datos del proyecto no cambian después de crearlo", arguments: ["clientId", "clientName", "company", "title", "description"])
+    @Test("Los datos del proyecto no cambian después de escribirlos", arguments: [
+        "clientId", "clientName", "company", "title", "description", "mentorId", "mentorName", "juniorId", "juniorName"
+    ])
     func immutableProjectFields(field: String) throws {
         #expect(try projectRule(at: [field]).contains("newData.val() == data.val()"))
     }
