@@ -100,6 +100,8 @@ final class PreviewProjectRepository: ProjectRepository {
         }
     }
 
+    func evaluate(projectId: String, mentorId: String, mentorName: String, techStack: [String]) async throws(RemoteDataError) {}
+
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {}
 }
 

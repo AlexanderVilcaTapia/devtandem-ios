@@ -13,6 +13,8 @@ import Foundation
 final class FakeProjectRepository: ProjectRepository {
     var createResult: Result<String, RemoteDataError> = .success("proyecto-nuevo")
     var takeError: RemoteDataError?
+    var evaluateError: RemoteDataError?
+    private(set) var evaluations: [(projectId: String, mentorId: String, mentorName: String, techStack: [String])] = []
     private(set) var createdRecords: [ProjectRecord] = []
     private(set) var takes: [(projectId: String, juniorId: String, juniorName: String)] = []
     private(set) var requestedQueries: [ProjectQuery] = []
@@ -31,6 +33,11 @@ final class FakeProjectRepository: ProjectRepository {
         let (stream, continuation) = AsyncStream<ProjectListEvent>.makeStream()
         continuations.append(continuation)
         return stream
+    }
+
+    func evaluate(projectId: String, mentorId: String, mentorName: String, techStack: [String]) async throws(RemoteDataError) {
+        evaluations.append((projectId, mentorId, mentorName, techStack))
+        if let evaluateError { throw evaluateError }
     }
 
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {
