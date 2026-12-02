@@ -32,7 +32,6 @@ MAX_GITHUB_USERNAME = 39
 # Proyectos (deben coincidir con ProjectLimits y ProjectQueries).
 MAX_PROJECT_TITLE = 80
 MAX_PROJECT_DESCRIPTION = 1000
-MAX_PROJECT_TECHNOLOGIES = 10
 MAX_MILESTONES = 5
 MAX_MILESTONE_TITLE = 80
 MAX_MILESTONE_DESCRIPTION = 500
@@ -152,7 +151,6 @@ def projects_rules(project_status: list, escrow_status: list) -> dict:
         " && newData.child('juniorName').val() == root.child('users/' + auth.uid + '/name').val())"
     )
 
-    technology_indexes = [str(index) for index in range(MAX_PROJECT_TECHNOLOGIES)]
     milestone_keys = [f"m{number}" for number in range(1, MAX_MILESTONES + 1)]
 
     milestone_rules = {
@@ -200,7 +198,7 @@ def projects_rules(project_status: list, escrow_status: list) -> dict:
             ".write": f"auth != null && newData.exists() && ({create} || {take})",
             ".validate": (
                 "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description',"
-                " 'technologies', 'status', 'createdAt', 'milestones'])"
+                " 'status', 'createdAt', 'milestones'])"
                 " && (newData.child('status').val() == 'open' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt']))"
                 " && (!data.hasChild('juniorId') || newData.hasChild('juniorId'))"
                 " && (!data.hasChild('juniorName') || newData.hasChild('juniorName'))"
@@ -211,13 +209,6 @@ def projects_rules(project_status: list, escrow_status: list) -> dict:
             "company": {".validate": immutable(project_text(1, MAX_COMPANY))},
             "title": {".validate": immutable(project_text(1, MAX_PROJECT_TITLE))},
             "description": {".validate": immutable(project_text(1, MAX_PROJECT_DESCRIPTION))},
-            "technologies": {
-                ".validate": (
-                    f"newData.hasChild('0') && !newData.hasChild('{MAX_PROJECT_TECHNOLOGIES}') && "
-                    + same_children(technology_indexes)
-                ),
-                "$index": {".validate": immutable(text_up_to(MAX_TECHNOLOGY))},
-            },
             "status": {
                 ".validate": one_of(project_status)
                 + f" && ((!{PROJECT_EXISTED} && newData.val() == 'open')"

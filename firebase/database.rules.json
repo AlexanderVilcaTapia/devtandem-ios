@@ -101,7 +101,7 @@
       "$projectId": {
         ".read": "auth != null && (data.child('clientId').val() == auth.uid || data.child('juniorId').val() == auth.uid || (data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'junior'))",
         ".write": "auth != null && newData.exists() && ((!data.exists() && root.child('users/' + auth.uid + '/role').val() == 'client' && newData.child('clientId').val() == auth.uid && newData.child('status').val() == 'open' && !newData.hasChild('juniorId') && !newData.hasChild('juniorName') && !newData.hasChild('takenAt') && newData.child('clientName').val() == root.child('users/' + auth.uid + '/name').val() && newData.child('company').val() == root.child('users/' + auth.uid + '/client/company').val()) || (data.exists() && data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'junior' && newData.child('status').val() == 'inProgress' && newData.child('juniorId').val() == auth.uid && newData.child('juniorName').val() == root.child('users/' + auth.uid + '/name').val()))",
-        ".validate": "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description', 'technologies', 'status', 'createdAt', 'milestones']) && (newData.child('status').val() == 'open' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt'])) && (!data.hasChild('juniorId') || newData.hasChild('juniorId')) && (!data.hasChild('juniorName') || newData.hasChild('juniorName')) && (!data.hasChild('takenAt') || newData.hasChild('takenAt'))",
+        ".validate": "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description', 'status', 'createdAt', 'milestones']) && (newData.child('status').val() == 'open' || newData.hasChildren(['juniorId', 'juniorName', 'takenAt'])) && (!data.hasChild('juniorId') || newData.hasChild('juniorId')) && (!data.hasChild('juniorName') || newData.hasChild('juniorName')) && (!data.hasChild('takenAt') || newData.hasChild('takenAt'))",
         "clientId": {
           ".validate": "newData.isString() && (!root.child('projects/' + $projectId).exists() || newData.val() == data.val())"
         },
@@ -117,14 +117,8 @@
         "description": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 1000 && (!root.child('projects/' + $projectId).exists() || newData.val() == data.val())"
         },
-        "technologies": {
-          ".validate": "newData.hasChild('0') && !newData.hasChild('10') && (!root.child('projects/' + $projectId).exists() || (newData.hasChild('0') == data.hasChild('0') && newData.hasChild('1') == data.hasChild('1') && newData.hasChild('2') == data.hasChild('2') && newData.hasChild('3') == data.hasChild('3') && newData.hasChild('4') == data.hasChild('4') && newData.hasChild('5') == data.hasChild('5') && newData.hasChild('6') == data.hasChild('6') && newData.hasChild('7') == data.hasChild('7') && newData.hasChild('8') == data.hasChild('8') && newData.hasChild('9') == data.hasChild('9')))",
-          "$index": {
-            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30 && (!root.child('projects/' + $projectId).exists() || newData.val() == data.val())"
-          }
-        },
         "status": {
-          ".validate": "newData.isString() && newData.val().matches(/^(open|inProgress|completed)$/) && ((!root.child('projects/' + $projectId).exists() && newData.val() == 'open') || (root.child('projects/' + $projectId).exists() && (newData.val() == data.val() || (data.val() == 'open' && newData.val() == 'inProgress'))))"
+          ".validate": "newData.isString() && newData.val().matches(/^(open|evaluated|inProgress|completed)$/) && ((!root.child('projects/' + $projectId).exists() && newData.val() == 'open') || (root.child('projects/' + $projectId).exists() && (newData.val() == data.val() || (data.val() == 'open' && newData.val() == 'inProgress'))))"
         },
         "createdAt": {
           ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now) || (data.exists() && newData.val() == data.val()))"

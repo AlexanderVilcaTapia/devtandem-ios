@@ -12,8 +12,9 @@ import Foundation
 nonisolated enum ProjectFormField: Hashable {
     case title
     case description
-    case technologies
     case milestones
+    /// Stack de tecnologías que define el mentor al evaluar.
+    case techStack
     case milestoneTitle(Int)
     case milestoneDescription(Int)
     case milestoneAmount(Int)
@@ -25,8 +26,6 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
     case titleTooLong(maximum: Int)
     case emptyDescription
     case descriptionTooLong(maximum: Int)
-    /// Error de la lista de tecnologías (reutiliza los mensajes del perfil).
-    case technologies(ValidationError)
     case noMilestones
     case tooManyMilestones(maximum: Int)
     case emptyMilestoneTitle(index: Int)
@@ -35,6 +34,10 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
     case emptyAmount(index: Int)
     case invalidAmount(index: Int)
     case amountOutOfRange(index: Int, minimum: Int, maximum: Int)
+    case emptyTechStack
+    case missingIOSTechnology
+    case tooManyTechnologies(maximum: Int)
+    case unknownTechnology(id: String)
 
     var field: ProjectFormField {
         switch self {
@@ -42,8 +45,6 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return .title
         case .emptyDescription, .descriptionTooLong:
             return .description
-        case .technologies:
-            return .technologies
         case .noMilestones, .tooManyMilestones:
             return .milestones
         case .emptyMilestoneTitle(let index), .milestoneTitleTooLong(let index, _):
@@ -52,6 +53,8 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return .milestoneDescription(index)
         case .emptyAmount(let index), .invalidAmount(let index), .amountOutOfRange(let index, _, _):
             return .milestoneAmount(index)
+        case .emptyTechStack, .missingIOSTechnology, .tooManyTechnologies, .unknownTechnology:
+            return .techStack
         }
     }
 
@@ -65,8 +68,6 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return "Describe qué necesitas en el proyecto."
         case .descriptionTooLong(let maximum):
             return "La descripción admite hasta \(maximum) caracteres."
-        case .technologies(let error):
-            return error.errorDescription
         case .noMilestones:
             return "Agrega al menos un hito."
         case .tooManyMilestones(let maximum):
@@ -83,6 +84,14 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return "Hito \(index + 1): ingresa el monto en soles enteros, solo con números (sin decimales)."
         case .amountOutOfRange(let index, let minimum, let maximum):
             return "Hito \(index + 1): el monto debe estar entre S/ \(minimum) y S/ \(maximum)."
+        case .emptyTechStack:
+            return "Elige al menos una tecnología para el proyecto."
+        case .missingIOSTechnology:
+            return "El proyecto debe incluir al menos una tecnología iOS (por ejemplo Swift o SwiftUI)."
+        case .tooManyTechnologies(let maximum):
+            return "Elige como máximo \(maximum) tecnologías."
+        case .unknownTechnology:
+            return "Hay una tecnología que no está en el banco de DevTándem."
         }
     }
 }
@@ -119,16 +128,6 @@ nonisolated enum ProjectValidator {
             errors.append(.descriptionTooLong(maximum: ProjectLimits.maximumDescriptionLength))
         }
 
-        var technologies: [String] = []
-        do throws(ValidationError) {
-            technologies = try FieldValidators.validatedTechnologies(
-                form.technologies,
-                maximum: ProjectLimits.maximumTechnologies
-            )
-        } catch {
-            errors.append(.technologies(error))
-        }
-
         if form.milestones.isEmpty {
             errors.append(.noMilestones)
         } else if form.milestones.count > ProjectLimits.maximumMilestones {
@@ -148,9 +147,24 @@ nonisolated enum ProjectValidator {
         return ValidatedProject(
             title: title,
             description: description,
-            technologies: technologies,
             milestones: milestones
         )
+    }
+
+    /// Stack que define el mentor: ids del banco, sin repetir, entre 1 y 8, con al menos una tecnología iOS.
+    /// Devuelve los ids en el orden del banco, listos para `ProjectRepository.evaluate`.
+    static func validateTechStack(_ ids: [String]) throws(ProjectValidationError) -> [String] {
+        var unique: [String] = []
+        for id in ids where !unique.contains(id) {
+            guard TechnologyBank.technology(id: id) != nil else { throw .unknownTechnology(id: id) }
+            unique.append(id)
+        }
+        guard !unique.isEmpty else { throw .emptyTechStack }
+        guard unique.count <= ProjectLimits.maximumTechnologies else {
+            throw .tooManyTechnologies(maximum: ProjectLimits.maximumTechnologies)
+        }
+        guard unique.contains(where: { TechnologyBank.iosIDs.contains($0) }) else { throw .missingIOSTechnology }
+        return TechnologyBank.sortedIDs(unique)
     }
 
     /// Monto en soles enteros: acepta espacios y un prefijo "S/" opcional; solo dígitos.

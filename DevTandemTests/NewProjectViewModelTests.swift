@@ -39,7 +39,6 @@ struct NewProjectViewModelTests {
     private func fillValidForm() {
         viewModel.form.title = "Tienda en línea"
         viewModel.form.description = "Catálogo y pedidos"
-        viewModel.form.technologies = "Swift, Firebase"
         viewModel.form.milestones = [MilestoneForm(title: "Catálogo", amount: "600")]
     }
 
@@ -68,7 +67,7 @@ struct NewProjectViewModelTests {
         #expect(viewModel.error(for: .title) == "Ingresa el título del proyecto.")
         #expect(viewModel.error(for: .milestoneAmount(0)) != nil)
         #expect(viewModel.firstInvalidField == .title)
-        #expect(viewModel.errorMessage == "Revisa los 5 campos marcados.")
+        #expect(viewModel.errorMessage == "Revisa los 4 campos marcados.")
         #expect(created.ids.isEmpty)
     }
 

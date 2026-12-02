@@ -54,7 +54,7 @@ enum ProjectFixtures {
     static func project(
         id: String = "p1",
         status: ProjectStatus = .open,
-        technologies: [String] = ["Swift"],
+        techStack: [String] = ["swift"],
         createdAt: TimeInterval = 1_700_000_000,
         milestones: [Milestone] = [Milestone(title: "Hito", description: "", amount: 100, status: .funded)]
     ) -> Project {
@@ -64,12 +64,14 @@ enum ProjectFixtures {
             company: "Panadería Santa Rosita",
             title: "Proyecto \(id)",
             description: "Descripción",
-            technologies: technologies,
             status: status,
             createdAt: Date(timeIntervalSince1970: createdAt),
-            juniorId: status == .open ? nil : "uid-junior",
-            juniorName: status == .open ? nil : "Diego Mamani",
-            takenAt: status == .open ? nil : Date(timeIntervalSince1970: createdAt + 60),
+            mentorId: status == .open ? nil : "uid-mentor",
+            mentorName: status == .open ? nil : "Carmen Rojas",
+            techStack: status == .open ? [] : techStack,
+            juniorId: status.requiresJunior ? "uid-junior" : nil,
+            juniorName: status.requiresJunior ? "Diego Mamani" : nil,
+            takenAt: status.requiresJunior ? Date(timeIntervalSince1970: createdAt + 60) : nil,
             milestones: milestones
         ))
     }

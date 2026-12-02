@@ -15,7 +15,6 @@ struct ProjectValidatorTests {
         var form = ProjectForm()
         form.title = "  Tienda en línea  "
         form.description = " Catálogo y pedidos por WhatsApp "
-        form.technologies = "Swift, Firebase, swift"
         form.milestones = [
             MilestoneForm(title: " Catálogo ", description: "", amount: "600"),
             MilestoneForm(title: "Pedidos", description: " Carrito ", amount: "S/ 900")
@@ -34,13 +33,12 @@ struct ProjectValidatorTests {
 
     // MARK: - Válido
 
-    @Test("Un formulario válido se normaliza: recorta textos, quita tecnologías repetidas y lee los montos")
+    @Test("Un formulario válido se normaliza: recorta textos y lee los montos")
     func validForm_isNormalized() throws {
         let project = try ProjectValidator.validate(validForm())
 
         #expect(project.title == "Tienda en línea")
         #expect(project.description == "Catálogo y pedidos por WhatsApp")
-        #expect(project.technologies == ["Swift", "Firebase"])
         #expect(project.milestones.map(\.title) == ["Catálogo", "Pedidos"])
         #expect(project.milestones.map(\.description) == ["", "Carrito"])
         #expect(project.milestones.map(\.amount) == [600, 900])
@@ -89,16 +87,6 @@ struct ProjectValidatorTests {
             amount: "\(ProjectLimits.maximumAmount)"
         )]
         _ = try ProjectValidator.validate(form)
-    }
-
-    @Test("Tecnologías: vacías o más de 10 en un proyecto")
-    func technologies() {
-        var form = validForm()
-        form.technologies = " , "
-        #expect(errors(form) == [.technologies(.emptyTechnologies)])
-
-        form.technologies = (1...11).map { "T\($0)" }.joined(separator: ",")
-        #expect(errors(form) == [.technologies(.tooManyTechnologies(maximum: 10))])
     }
 
     @Test("El perfil sigue aceptando hasta 15 tecnologías")
@@ -188,7 +176,6 @@ struct ProjectValidatorTests {
         #expect(errors(form) == [
             .emptyTitle,
             .emptyDescription,
-            .technologies(.emptyTechnologies),
             .emptyMilestoneTitle(index: 0),
             .emptyAmount(index: 0)
         ])

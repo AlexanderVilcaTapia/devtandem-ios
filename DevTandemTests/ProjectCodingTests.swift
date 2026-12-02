@@ -27,7 +27,6 @@ struct ProjectCodingTests {
         company: "Panadería Santa Rosita",
         title: "Tienda en línea",
         description: "Catálogo y pedidos",
-        technologies: ["Swift", "Firebase"],
         status: .open,
         createdAt: createdAt,
         milestones: [milestone(1), milestone(2)]
@@ -39,9 +38,11 @@ struct ProjectCodingTests {
         company: "Panadería Santa Rosita",
         title: "Tienda en línea",
         description: "Catálogo y pedidos",
-        technologies: ["Swift"],
         status: .inProgress,
         createdAt: createdAt,
+        mentorId: "uid-mentor",
+        mentorName: "Carmen Rojas",
+        techStack: ["firebase", "swift"],
         juniorId: "uid-junior",
         juniorName: "Diego Mamani",
         takenAt: takenAt,
@@ -63,7 +64,7 @@ struct ProjectCodingTests {
     private func json(milestones: String) -> String {
         """
         {"clientId":"c","clientName":"Rosa","company":"Bodega","title":"T","description":"D",
-         "technologies":["Swift"],"status":"open","createdAt":1700000000000,
+         "status":"open","createdAt":1700000000000,
          "milestones":\(milestones)}
         """
     }
@@ -85,7 +86,7 @@ struct ProjectCodingTests {
         let object = try jsonObject(Self.open)
         #expect(Set(object.keys) == [
             "clientId", "clientName", "company", "title", "description",
-            "technologies", "status", "createdAt", "milestones"
+            "status", "createdAt", "milestones"
         ])
         #expect(object["status"] as? String == "open")
         #expect(object["createdAt"] as? Int64 == 1_700_000_000_000)
@@ -141,7 +142,7 @@ struct ProjectCodingTests {
     func missingMilestones() {
         let json = """
             {"clientId":"c","clientName":"R","company":"B","title":"T","description":"D",
-             "technologies":["Swift"],"status":"open","createdAt":1}
+             "status":"open","createdAt":1}
             """
         #expect(throws: DecodingError.self) {
             try decode(json)
@@ -160,7 +161,7 @@ struct ProjectCodingTests {
     func tooManyMilestonesToEncode() {
         let record = ProjectRecord(
             clientId: "c", clientName: "R", company: "B", title: "T", description: "D",
-            technologies: ["Swift"], status: .open, createdAt: Self.createdAt,
+            status: .open, createdAt: Self.createdAt,
             milestones: (1...6).map { Self.milestone($0) }
         )
         #expect(throws: EncodingError.self) {
@@ -172,7 +173,7 @@ struct ProjectCodingTests {
 
     @Test("Los rawValue de los estados son las claves del contrato")
     func rawValues() {
-        #expect(ProjectStatus.allCases.map(\.rawValue) == ["open", "inProgress", "completed"])
+        #expect(ProjectStatus.allCases.map(\.rawValue) == ["open", "evaluated", "inProgress", "completed"])
         #expect(EscrowStatus.allCases.map(\.rawValue) == ["funded", "inReview", "released"])
     }
 
@@ -184,10 +185,10 @@ struct ProjectCodingTests {
         #expect(Self.open.progress == 0)
     }
 
-    @Test("Tecnologías compartidas sin distinguir mayúsculas")
+    @Test("Tecnologías compartidas con el perfil, por id o por nombre")
     func sharedTechnologies() {
-        #expect(Self.open.sharedTechnologies(with: ["swift", "Kotlin"]) == ["Swift"])
-        #expect(Self.open.sharedTechnologies(with: []).isEmpty)
+        #expect(Self.taken.sharedTechnologies(with: ["Swift", "kotlin"]).map(\.id) == ["swift"])
+        #expect(Self.taken.sharedTechnologies(with: []).isEmpty)
     }
 
     @Test("Project expone los campos del registro y su id")

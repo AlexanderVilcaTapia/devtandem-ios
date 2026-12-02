@@ -151,8 +151,6 @@ struct DatabaseRulesTests {
     func projectLimitsMatchValidator() throws {
         #expect(try projectRule(at: ["title"]).contains("length <= \(ProjectLimits.maximumTitleLength)"))
         #expect(try projectRule(at: ["description"]).contains("length <= \(ProjectLimits.maximumDescriptionLength)"))
-        #expect(try projectRule(at: ["technologies"]).contains("!newData.hasChild('\(ProjectLimits.maximumTechnologies)')"))
-        #expect(try projectRule(at: ["technologies", "$index"]).contains("length <= \(FieldValidators.maximumTechnologyLength)"))
         #expect(try projectRule(at: ["clientName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
         #expect(try projectRule(at: ["company"]).contains("length <= \(FieldValidators.maximumCompanyLength)"))
 

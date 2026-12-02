@@ -81,12 +81,10 @@ struct NewProjectView: View {
         Section {
             field("Título", text: $viewModel.form.title, field: .title)
             field("Descripción: qué necesitas", text: $viewModel.form.description, field: .description, axis: .vertical)
-            field("Tecnologías (Swift, Firebase…)", text: $viewModel.form.technologies, field: .technologies)
-                .textInputAutocapitalization(.never)
         } header: {
             Text("Proyecto")
         } footer: {
-            Text("Separa las tecnologías con comas (hasta \(ProjectLimits.maximumTechnologies)). Ayudan a que te encuentren los juniors.")
+            Text("Un mentor senior revisará tu proyecto y definirá las tecnologías antes de que lo tome un junior.")
         }
     }
 

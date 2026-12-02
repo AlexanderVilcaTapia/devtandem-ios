@@ -11,7 +11,8 @@ import Foundation
 nonisolated enum ProjectLimits {
     static let maximumTitleLength = 80
     static let maximumDescriptionLength = 1000
-    static let maximumTechnologies = 10
+    /// Máximo de tecnologías del stack que define el mentor.
+    static let maximumTechnologies = ProjectRecord.maximumTechStack
     static let maximumMilestones = ProjectRecord.maximumMilestones
     static let maximumMilestoneTitleLength = 80
     static let maximumMilestoneDescriptionLength = 500
@@ -41,8 +42,6 @@ nonisolated struct MilestoneForm: Identifiable, Equatable {
 nonisolated struct ProjectForm: Equatable {
     var title = ""
     var description = ""
-    /// Tecnologías separadas por comas.
-    var technologies = ""
     var milestones: [MilestoneForm] = [MilestoneForm()]
 
     var canAddMilestone: Bool {
@@ -74,14 +73,13 @@ nonisolated struct ValidatedProject: Equatable {
 
     let title: String
     let description: String
-    let technologies: [String]
     let milestones: [ValidatedMilestone]
 
     var totalAmount: Int {
         milestones.reduce(0) { $0 + $1.amount }
     }
 
-    /// Registro a guardar en `/projects/{id}`: abierto, sin junior y con cada hito en custodia.
+    /// Registro a guardar en `/projects/{id}`: abierto, sin mentor, sin stack, sin junior y con cada hito en custodia.
     /// `createdAt` lo reemplaza el repositorio por la hora del servidor.
     func makeRecord(clientId: String, clientName: String, company: String, createdAt: Date) -> ProjectRecord {
         ProjectRecord(
@@ -90,7 +88,6 @@ nonisolated struct ValidatedProject: Equatable {
             company: company,
             title: title,
             description: description,
-            technologies: technologies,
             status: .open,
             createdAt: createdAt,
             milestones: milestones.map {
