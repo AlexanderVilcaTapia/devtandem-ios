@@ -90,12 +90,12 @@ struct FormValidatorTests {
         #expect(client.companySize == .small)
     }
 
-    @Test("Junior válido: tecnologías sin duplicados y GitHub normalizado")
+    @Test("Junior válido: tecnologías como ids del banco, sin duplicados, y GitHub normalizado")
     func validJunior() throws {
         let result = try FormValidator.validateRegistration(validJuniorForm())
         #expect(result.details == .junior(JuniorProfile(
             experience: .oneToTwoYears,
-            technologies: ["Swift", "Firebase"],
+            technologies: ["swift", "firebase"],
             githubURL: "https://github.com/anatorres",
             availability: .tenToTwentyHours
         )))
@@ -106,7 +106,7 @@ struct FormValidatorTests {
         let result = try FormValidator.validateRegistration(validMentorForm())
         #expect(result.details == .mentor(MentorProfile(
             experience: .fiveToEightYears,
-            technologies: ["Kotlin"],
+            technologies: ["kotlin"],
             githubURL: "https://github.com/anatorres",
             inviteCode: "MENTOR2026",
             availability: nil

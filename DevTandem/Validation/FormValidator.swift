@@ -158,7 +158,7 @@ nonisolated enum FormValidator {
 
         var technologies: [String] = []
         do throws(ValidationError) {
-            technologies = try FieldValidators.validatedTechnologies(form.juniorTechnologies)
+            technologies = try FieldValidators.canonicalTechnologies(form.juniorTechnologies)
         } catch {
             errors.append(error)
         }
@@ -191,7 +191,7 @@ nonisolated enum FormValidator {
 
         var technologies: [String] = []
         do throws(ValidationError) {
-            technologies = try FieldValidators.validatedTechnologies(form.mentorTechnologies)
+            technologies = try FieldValidators.canonicalTechnologies(form.mentorTechnologies)
         } catch {
             errors.append(error)
         }

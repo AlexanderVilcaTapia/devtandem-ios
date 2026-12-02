@@ -138,6 +138,33 @@ nonisolated enum FieldValidators {
         return technologies
     }
 
+    /// Tecnologías del perfil normalizadas contra el banco: valida la lista con `validatedTechnologies`
+    /// y reemplaza cada una por su id canónico ("Swift" → "swift", "node.js" → "nodejs"), sin repetir.
+    /// Si alguna no está en el banco, lanza `unknownTechnologies` con sugerencias.
+    static func canonicalTechnologies(_ raw: String) throws(ValidationError) -> [String] {
+        let technologies = try validatedTechnologies(raw)
+        var ids: [String] = []
+        var unknown: [String] = []
+        for technology in technologies {
+            if let match = TechnologyBank.resolve(technology) {
+                if !ids.contains(match.id) {
+                    ids.append(match.id)
+                }
+            } else {
+                unknown.append(technology)
+            }
+        }
+        guard unknown.isEmpty else {
+            var suggestions: [String] = []
+            for name in unknown.flatMap({ TechnologyBank.suggestions(for: $0).map(\.name) })
+            where !suggestions.contains(name) {
+                suggestions.append(name)
+            }
+            throw .unknownTechnologies(names: unknown, suggestions: suggestions)
+        }
+        return ids
+    }
+
     // MARK: - GitHub
 
     /// Reglas de nombres de usuario de GitHub: 1 a 39 caracteres, letras, números y guiones,

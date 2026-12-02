@@ -328,10 +328,10 @@ final class RegisterViewController: FormViewController {
 
         companyField.configure(placeholder: "Nombre de la empresa", capitalization: .words, contentType: .organizationName)
 
-        juniorTechnologiesField.configure(placeholder: "Tecnologías (separadas por comas)")
+        juniorTechnologiesField.configure(placeholder: "Tecnologías: Swift, Kotlin, React… (separadas por comas)")
         juniorGithubField.configure(placeholder: "Enlace de GitHub (https://github.com/usuario)", keyboard: .URL, contentType: .URL)
 
-        mentorTechnologiesField.configure(placeholder: "Tecnologías (separadas por comas)")
+        mentorTechnologiesField.configure(placeholder: "Tecnologías: Swift, Kotlin, React… (separadas por comas)")
         mentorGithubField.configure(placeholder: "Enlace de GitHub (https://github.com/usuario)", keyboard: .URL, contentType: .URL)
         inviteCodeField.configure(placeholder: "Código de invitación", capitalization: .allCharacters)
     }
