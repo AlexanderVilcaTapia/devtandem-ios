@@ -78,6 +78,8 @@ final class PreviewProfileRepository: ProfileRepository {
         throw .notFound
     }
 
+    func update(_ profile: UserProfile, uid: String) async throws(RemoteDataError) {}
+
     func discardPendingWrites() {}
 }
 

@@ -28,6 +28,8 @@ nonisolated enum AccountError: LocalizedError, Equatable {
     case registrationIncomplete
     /// La cuenta existe en Authentication pero no tiene perfil, o el perfil está incompleto.
     case profileMissing
+    /// No hay sesión abierta para guardar cambios del perfil.
+    case sessionMissing
     case unexpected(code: Int)
 
     /// Campo del formulario que hay que marcar, si el error corresponde a uno.
@@ -74,6 +76,8 @@ nonisolated enum AccountError: LocalizedError, Equatable {
             return "No se pudo completar el registro y la cuenta quedó incompleta. Contacta al administrador de DevTándem para eliminarla."
         case .profileMissing:
             return "Tu cuenta existe pero no tiene un perfil completo. Contacta al administrador de DevTándem o regístrate con otro correo."
+        case .sessionMissing:
+            return "Tu sesión se cerró. Vuelve a iniciar sesión para guardar los cambios."
         case .unexpected(let code):
             return "Ocurrió un error inesperado (código \(code)). Intenta de nuevo."
         }

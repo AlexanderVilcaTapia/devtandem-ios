@@ -54,6 +54,9 @@ protocol ProfileRepository: AnyObject {
     /// Guarda el perfil. `createdAt` lo pone el servidor.
     func save(_ profile: UserProfile, uid: String) async throws(RemoteDataError)
     func fetchProfile(uid: String) async throws(RemoteDataError) -> UserProfile
+    /// Actualiza solo los campos editables del perfil (nombre, bloque del rol y foto) con
+    /// `updateChildValues`. Correo, rol y fecha de alta no se escriben.
+    func update(_ profile: UserProfile, uid: String) async throws(RemoteDataError)
     /// Descarta las escrituras que aún no confirmó el servidor (antes del rollback).
     func discardPendingWrites()
 }
@@ -110,6 +113,65 @@ final class RealtimeProfileRepository: ProfileRepository {
             throw classified
         case .timedOut:
             logger.error("save superó el tiempo máximo de \(self.saveTimeout, privacy: .public) s")
+            throw .timeout
+        }
+    }
+
+    // MARK: - Actualizar (editar perfil)
+
+    func update(_ profile: UserProfile, uid: String) async throws(RemoteDataError) {
+        let roleBlock: Any
+        do {
+            let encoded: Any
+            switch profile.details {
+            case .client(let client): encoded = try Database.Encoder().encode(client)
+            case .junior(let junior): encoded = try Database.Encoder().encode(junior)
+            case .mentor(let mentor): encoded = try Database.Encoder().encode(mentor)
+            }
+            guard encoded is [String: Any] else {
+                logger.error("El bloque del rol no se codificó como diccionario")
+                throw RemoteDataError.unexpected(code: -1)
+            }
+            roleBlock = encoded
+        } catch let error as RemoteDataError {
+            throw error
+        } catch {
+            logger.error("No se pudo codificar el perfil: \(String(describing: type(of: error)), privacy: .public)")
+            throw .unexpected(code: -1)
+        }
+
+        typealias Keys = UserProfile.CodingKeys
+        // Cada clave reemplaza solo ese hijo de /users/{uid}. El bloque del rol se reescribe entero
+        // (así se borran los opcionales que se quitaron); NSNull borra la foto.
+        let values: [String: Any] = [
+            Keys.name.rawValue: profile.name,
+            profile.role.rawValue: roleBlock,
+            Keys.photoBase64.rawValue: profile.photoBase64 ?? NSNull()
+        ]
+
+        let timeout = saveTimeout
+        let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<WriteOutcome, Never>) in
+            let gate = ResumeOnceGate(continuation)
+            profileReference(uid: uid).updateChildValues(values) { error, _ in
+                gate.resume(with: error.map { .failed($0) } ?? .saved)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                gate.resume(with: .timedOut)
+            }
+        }
+        switch outcome {
+        case .saved:
+            return
+        case .failed(let error):
+            let nsError = error as NSError
+            // Sin datos del perfil ni de la foto: solo dominio y código.
+            logger.error("update falló: \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public)")
+            throw RemoteDataError.fromDatabaseError(error)
+        case .timedOut:
+            // Sin esto, el cambio quedaría en cola y se aplicaría solo al volver la conexión,
+            // aunque el usuario ya vio el error.
+            database.purgeOutstandingWrites()
+            logger.error("update superó el tiempo máximo de \(self.saveTimeout, privacy: .public) s")
             throw .timeout
         }
     }
