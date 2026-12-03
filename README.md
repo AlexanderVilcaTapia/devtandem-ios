@@ -8,22 +8,46 @@ Los pagos son **simulados**: solo son estados en la base de datos y no se mueve 
 
 Trabajo final del curso **Programación en Móviles Avanzado** (Tecsup, 2026-02).
 
-## Estado (v0.1.0, Sección 2)
+## Estado (Secciones 2 y 3)
 
-Funciona:
+La versión `v0.1.0` corresponde a la Sección 2 (cuentas y sesión). La Sección 3 (proyectos y mercado)
+se fusionó después en `main`.
+
+Cuentas y sesión (Sección 2):
 - Registro con tres roles: **cliente**, **junior** y **mentor**. Cada rol tiene sus propios campos, y el
   mentor necesita un código de invitación.
 - Validaciones con mensajes en español, y errores de Firebase traducidos al español.
 - Inicio de sesión, opción "Recordar mi correo" y recuperación de contraseña por correo.
 - **Sesión persistente**: si ya iniciaste sesión, la app abre directo en tu pantalla de inicio.
-- Pantalla de inicio distinta para cada rol, en SwiftUI, con modo oscuro, tipografía dinámica y
-  VoiceOver. Muestra datos reales en vivo: proyectos, propuestas, postulaciones y ganancia estimada.
+- Editar perfil con campos por rol, tecnologías elegidas de un banco fijo con búsqueda predictiva y
+  foto de perfil (miniatura JPEG guardada en la base de datos).
 - Cierre de sesión con confirmación.
 
+Proyectos y mercado (Sección 3):
+1. El **cliente** publica un proyecto con un presupuesto de referencia.
+2. Varios **seniors** envían propuestas: stack, de 1 a 5 hitos con días y monto, y precio. Pueden
+   editarlas o retirarlas mientras el proyecto siga abierto.
+3. El cliente compara las propuestas (de la más barata a la más cara) y acepta una. La aceptación es
+   **vinculante**.
+4. Los **juniors** con al menos una tecnología en común postulan, y el senior elige a uno. El proyecto
+   pasa a "En curso".
+
+En todas las pantallas del flujo:
+- Reparto **60/20/20** (junior, senior, plataforma) visible en vivo, resaltando la parte de quien mira.
+- Línea de tiempo del proyecto.
+- Repositorios públicos del postulante consultados con la **API REST de GitHub**.
+- Las pantallas abiertas siguen el estado del proyecto en vivo: si otro usuario lo cambia, se
+  actualizan y bloquean lo que ya no se puede hacer, explicando el motivo.
+- Inicio distinto para cada rol, en SwiftUI, con modo oscuro, tipografía dinámica y VoiceOver. Muestra
+  datos reales en vivo: proyectos, propuestas, postulaciones y ganancia estimada.
+- Listas de proyectos del senior y del junior con `UITableView` (diffable data source).
+
+Las reglas de seguridad de Realtime Database (`firebase/database.rules.json`) están publicadas y se
+probaron con la app.
+
 Pendiente:
-- Publicar las reglas de seguridad de Realtime Database. Hoy la base está en modo de prueba
-  (ver [Limitaciones conocidas](#limitaciones-conocidas)).
-- Proyectos e hitos reales (Sección 3).
+- Hitos: entregar, aprobar y liberar el pago (simulado).
+- CoreData, SwiftData y micrófono.
 - Google Sign-In (opcional).
 
 ## Stack
@@ -34,9 +58,9 @@ Pendiente:
   - Todo lo nuevo se hace en SwiftUI con MVVM (`@Observable`).
 - iOS **17.6** como versión mínima.
 - Firebase iOS SDK **13.2.0** por Swift Package Manager: Authentication y Realtime Database.
-  Storage está enlazado, pero todavía no se usa.
+  Storage está enlazado, pero no se usa, porque exige el plan de pago Blaze.
+- `URLSession` con async/await para la API REST de GitHub (sin token).
 - Pruebas con Swift Testing.
-- Planificado para las próximas secciones: CoreData, SwiftData, consumo de una API REST y micrófono.
 
 ## Requisitos
 
@@ -109,6 +133,9 @@ Las pruebas no usan red ni Firebase: los servicios se reemplazan por dobles fals
 | `LaunchViewModelTests` | Arranque: sin sesión, con perfil, sin perfil y sin conexión |
 | `HomeViewModelTests`, `ProfileHeaderInitialsTests` | Cierre de sesión con confirmación y errores, e iniciales del perfil |
 | `RememberedEmailStoreTests` | "Recordar mi correo" |
+| `ProjectCodingTests` | El formato de proyectos, propuestas y postulaciones en la base de datos |
+| `ProjectValidatorTests`, `NewProjectViewModelTests` | El formulario de proyecto nuevo y sus límites |
+| `ProjectErrorTests`, `ProjectQueriesTests` | Errores de proyectos en español y consultas por rol |
 | `DatabaseRulesTests` | Que las reglas sigan alineadas con los enums y límites de la app |
 
 ### Reglas de Realtime Database
@@ -133,7 +160,10 @@ DevTandem/
   Launch/      Pantalla de arranque que restaura la sesión (SwiftUI)
   Auth/        Login y Registro (UIKit), AuthService, AccountService, ProfileRepository y errores
   Home/        Inicio por rol, perfil y componentes visuales (SwiftUI)
-  Models/      Perfil, roles y opciones (Codable, según el contrato de datos)
+  Profile/     Editar perfil y foto de perfil
+  Projects/    Proyectos, propuestas, postulaciones, comparador y estado en vivo
+  GitHub/      Repositorios públicos del postulante (API REST)
+  Models/      Perfil, proyecto, propuesta, banco de tecnologías y reparto (Codable, según el contrato)
   Validation/  Validadores y errores de formulario
   Storage/     Datos guardados en el dispositivo (UserDefaults)
   UI/          Base de formularios UIKit y colores de la marca
@@ -144,10 +174,18 @@ firebase/        Reglas de seguridad y su generador
 ## Limitaciones conocidas
 
 - **Código de invitación del mentor:** lo valida la regla de seguridad al guardar el perfil.
-  - Mientras las reglas no se publiquen, se acepta **cualquier** código.
+  - Si la base vuelve a modo de prueba, se acepta **cualquier** código.
   - Una validación completa necesitaría un servidor propio o Cloud Functions.
   - Un código inválido crea y luego borra un usuario en Authentication (rollback).
 - **Pagos simulados:** la custodia por hito es solo un estado en la base de datos.
+- **"Al menos una tecnología en común para postular"** solo se comprueba en la app; las reglas no pueden.
+- Las propuestas no aceptadas y las postulaciones no elegidas quedan guardadas.
+- Los nombres se guardan tal como estaban en ese momento: si alguien cambia su nombre, los proyectos
+  viejos conservan el anterior.
+- Solo se ve la foto propia, porque las reglas no dejan leer perfiles ajenos.
+- La API de GitHub sin token permite 60 consultas por hora por IP.
+- Si un usuario pierde la lectura de un proyecto (por ejemplo, un senior cuya propuesta no fue
+  aceptada), la pantalla abierta conserva el último estado conocido y explica por qué.
 - **Cambios de sesión con la app abierta:** si la sesión deja de ser válida en ese momento (por
   ejemplo, si se deshabilita la cuenta en la consola), la app no reacciona hasta el próximo arranque.
 
