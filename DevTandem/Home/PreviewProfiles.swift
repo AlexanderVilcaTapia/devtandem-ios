@@ -120,6 +120,13 @@ final class PreviewProjectRepository: ProjectRepository {
         }
     }
 
+    func project(id: String) -> AsyncStream<LiveEvent<ProjectNode>> {
+        let node = projects.first { $0.id == id }.map(ProjectNode.found) ?? .missing
+        return AsyncStream { continuation in
+            continuation.yield(.loaded(node))
+        }
+    }
+
     func applications(forProject projectId: String) -> AsyncStream<LiveEvent<[Application]>> {
         let applications = Application.previewApplications(projectId: projectId)
         return AsyncStream { continuation in

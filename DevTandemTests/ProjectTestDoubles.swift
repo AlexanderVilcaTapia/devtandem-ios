@@ -31,6 +31,10 @@ final class FakeProjectRepository: ProjectRepository {
         return stream
     }
 
+    func project(id: String) -> AsyncStream<LiveEvent<ProjectNode>> {
+        AsyncStream { $0.finish() }
+    }
+
     func applications(forProject projectId: String) -> AsyncStream<LiveEvent<[Application]>> {
         AsyncStream { $0.finish() }
     }

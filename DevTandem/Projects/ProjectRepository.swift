@@ -18,6 +18,15 @@ nonisolated enum LiveEvent<Value: Equatable & Sendable>: Equatable, Sendable {
     case failed(RemoteDataError)
 }
 
+/// Contenido del nodo de un proyecto escuchado en vivo.
+nonisolated enum ProjectNode: Equatable, Sendable {
+    case found(Project)
+    /// El nodo no existe.
+    case missing
+    /// Existe, pero no tiene la forma del contrato de datos (por ejemplo, se editó a mano en la consola).
+    case invalid
+}
+
 /// Lista de proyectos en vivo, la más reciente primero.
 typealias ProjectListEvent = LiveEvent<[Project]>
 
@@ -37,6 +46,10 @@ protocol ProjectRepository: AnyObject {
     func create(_ record: ProjectRecord) async throws(RemoteDataError) -> String
     /// Lista en vivo de los proyectos de la consulta. El listener se quita al terminar el stream.
     func projects(matching query: ProjectQuery) -> AsyncStream<ProjectListEvent>
+    /// Un proyecto en vivo (`/projects/{id}`).
+    /// Si las reglas dejan de permitir la lectura (por ejemplo, el cliente aceptó la propuesta de otro senior),
+    /// Firebase cancela el listener y llega `.failed(.permissionDenied)`.
+    func project(id: String) -> AsyncStream<LiveEvent<ProjectNode>>
 
     // MARK: Propuestas
 
@@ -336,6 +349,18 @@ final class RealtimeProjectRepository: ProjectRepository {
         }
         return observe(databaseQuery, what: "proyectos") { snapshot, logger in
             Self.decodeProjects(snapshot, logger: logger)
+        }
+    }
+
+    func project(id: String) -> AsyncStream<LiveEvent<ProjectNode>> {
+        observe(projectsReference.child(id), what: "proyecto") { snapshot, logger in
+            guard snapshot.exists() else { return .missing }
+            do {
+                return .found(Project(id: id, record: try snapshot.data(as: ProjectRecord.self)))
+            } catch {
+                logger.error("El proyecto no se pudo decodificar")
+                return .invalid
+            }
         }
     }
 
