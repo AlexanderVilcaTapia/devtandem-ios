@@ -121,17 +121,48 @@ nonisolated enum FieldValidators {
         return result
     }
 
-    /// Lista de tecnologías válida: al menos 1, máximo 15, cada una de hasta 30 caracteres.
-    static func validatedTechnologies(_ raw: String) throws(ValidationError) -> [String] {
+    /// Lista de tecnologías válida: al menos 1, como máximo `maximum` (15 en el perfil),
+    /// cada una de hasta 30 caracteres.
+    static func validatedTechnologies(
+        _ raw: String,
+        maximum: Int = maximumTechnologies
+    ) throws(ValidationError) -> [String] {
         let technologies = parseTechnologies(raw)
         guard !technologies.isEmpty else { throw .emptyTechnologies }
-        guard technologies.count <= maximumTechnologies else {
-            throw .tooManyTechnologies(maximum: maximumTechnologies)
+        guard technologies.count <= maximum else {
+            throw .tooManyTechnologies(maximum: maximum)
         }
         if let tooLong = technologies.first(where: { textLength($0) > maximumTechnologyLength }) {
             throw .technologyTooLong(name: tooLong, maximum: maximumTechnologyLength)
         }
         return technologies
+    }
+
+    /// Tecnologías del perfil normalizadas contra el banco: valida la lista con `validatedTechnologies`
+    /// y reemplaza cada una por su id canónico ("Swift" → "swift", "node.js" → "nodejs"), sin repetir.
+    /// Si alguna no está en el banco, lanza `unknownTechnologies` con sugerencias.
+    static func canonicalTechnologies(_ raw: String) throws(ValidationError) -> [String] {
+        let technologies = try validatedTechnologies(raw)
+        var ids: [String] = []
+        var unknown: [String] = []
+        for technology in technologies {
+            if let match = TechnologyBank.resolve(technology) {
+                if !ids.contains(match.id) {
+                    ids.append(match.id)
+                }
+            } else {
+                unknown.append(technology)
+            }
+        }
+        guard unknown.isEmpty else {
+            var suggestions: [String] = []
+            for name in unknown.flatMap({ TechnologyBank.suggestions(for: $0).map(\.name) })
+            where !suggestions.contains(name) {
+                suggestions.append(name)
+            }
+            throw .unknownTechnologies(names: unknown, suggestions: suggestions)
+        }
+        return ids
     }
 
     // MARK: - GitHub

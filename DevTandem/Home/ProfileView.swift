@@ -7,9 +7,11 @@
 
 import SwiftUI
 
-/// Pestaña "Perfil": datos reales de la cuenta y del rol, y el botón para cerrar sesión.
+/// Pestaña "Perfil": datos reales de la cuenta y del rol, "Editar perfil" y el botón para cerrar sesión.
 struct ProfileView: View {
     @Bindable var viewModel: HomeViewModel
+    /// Hoja de "Editar perfil" (con `sheet(item:)`, para que siempre reciba su ViewModel).
+    @State private var editing: EditProfileViewModel?
 
     private var profile: UserProfile { viewModel.profile }
 
@@ -18,6 +20,14 @@ struct ProfileView: View {
             Section {
                 ProfileHeader(name: profile.name, role: profile.role)
                     .padding(.vertical, 4)
+            }
+
+            Section {
+                Button {
+                    editing = viewModel.makeEditProfileViewModel()
+                } label: {
+                    Label("Editar perfil", systemImage: "pencil")
+                }
             }
 
             Section("Cuenta") {
@@ -43,6 +53,11 @@ struct ProfileView: View {
                 .disabled(viewModel.isSigningOut)
             } footer: {
                 Text("Los pagos de DevTándem son simulados: no se mueve dinero real.")
+            }
+        }
+        .sheet(item: $editing) { editViewModel in
+            EditProfileView(viewModel: editViewModel) {
+                editing = nil
             }
         }
         .confirmationDialog("¿Cerrar sesión?", isPresented: $viewModel.isConfirmingSignOut, titleVisibility: .visible) {
@@ -104,7 +119,7 @@ struct ProfileView: View {
             Text("Tecnologías")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            TagCloud(tags: technologies, tint: tint)
+            TagCloud(tags: TechnologyBank.displayNames(technologies), tint: tint)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -115,7 +130,12 @@ struct ProfileView: View {
 private extension ProfileView {
     static func preview(_ profile: UserProfile) -> some View {
         NavigationStack {
-            ProfileView(viewModel: HomeViewModel(profile: profile, accountService: .preview(), onSignedOut: {}))
+            ProfileView(viewModel: HomeViewModel(
+                profile: profile,
+                accountService: .preview(),
+                projectRepository: PreviewProjectRepository(),
+                onSignedOut: {}
+            ))
                 .navigationTitle("Perfil")
         }
     }

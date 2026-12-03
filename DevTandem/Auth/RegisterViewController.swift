@@ -5,6 +5,7 @@
 //  Created by Alexander Manuel Vilca Tapia on 17/11/26.
 //
 
+import SwiftUI
 import UIKit
 import os
 
@@ -68,6 +69,9 @@ final class RegisterViewController: FormViewController {
     private var selectedJuniorExperience: JuniorExperience?
     private var selectedJuniorAvailability: WeeklyAvailability?
     private var selectedMentorExperience: MentorExperience?
+    /// Tecnologías elegidas en el selector (ids del banco). El campo muestra sus nombres.
+    private var juniorTechnologyIDs: [String] = []
+    private var mentorTechnologyIDs: [String] = []
     private var selectedMentorAvailability: ReviewAvailability?
 
     // MARK: - Ciclo de vida
@@ -91,6 +95,7 @@ final class RegisterViewController: FormViewController {
         passwordField.enablePasswordToggle()
         confirmPasswordField.enablePasswordToggle()
         configureMenus()
+        configureTechnologyFields()
         controlsDisabledWhileLoading = [registerButton, roleSegmentedControl] + menuButtons
 
         if let prefilledEmail, !prefilledEmail.isEmpty {
@@ -328,12 +333,75 @@ final class RegisterViewController: FormViewController {
 
         companyField.configure(placeholder: "Nombre de la empresa", capitalization: .words, contentType: .organizationName)
 
-        juniorTechnologiesField.configure(placeholder: "Tecnologías (separadas por comas)")
+        juniorTechnologiesField.configure(placeholder: "Tecnologías: toca para elegir (Swift, Kotlin…)")
         juniorGithubField.configure(placeholder: "Enlace de GitHub (https://github.com/usuario)", keyboard: .URL, contentType: .URL)
 
-        mentorTechnologiesField.configure(placeholder: "Tecnologías (separadas por comas)")
+        mentorTechnologiesField.configure(placeholder: "Tecnologías: toca para elegir (Swift, Kotlin…)")
         mentorGithubField.configure(placeholder: "Enlace de GitHub (https://github.com/usuario)", keyboard: .URL, contentType: .URL)
         inviteCodeField.configure(placeholder: "Código de invitación", capitalization: .allCharacters)
+    }
+
+    // MARK: - Tecnologías (selector predictivo)
+
+    /// Los campos de tecnologías no se escriben: al tocarlos se abre la hoja con el `TechnologyPicker`.
+    private func configureTechnologyFields() {
+        for field in [juniorTechnologiesField, mentorTechnologiesField] {
+            field?.accessibilityLabel = "Tecnologías"
+            field?.accessibilityHint = "Abre el selector de tecnologías"
+            field?.accessibilityTraits.insert(.button)
+        }
+    }
+
+    override func textFieldShouldBeginEditing(_ textField: UITextField) -> Bool {
+        if textField === juniorTechnologiesField {
+            presentTechnologySelection(for: .junior)
+            return false
+        }
+        if textField === mentorTechnologiesField {
+            presentTechnologySelection(for: .mentor)
+            return false
+        }
+        return super.textFieldShouldBeginEditing(textField)
+    }
+
+    private func presentTechnologySelection(for role: UserRole) {
+        // Evita abrir la hoja dos veces (por ejemplo, con "Siguiente" y un toque seguidos).
+        guard presentedViewController == nil else { return }
+        view.endEditing(true)
+        let current = role == .mentor ? mentorTechnologyIDs : juniorTechnologyIDs
+        let selectionView = TechnologySelectionView(
+            initialSelection: current,
+            onDone: { [weak self] ids in
+                self?.applyTechnologies(ids, for: role)
+                self?.dismiss(animated: true)
+            },
+            onCancel: { [weak self] in
+                self?.dismiss(animated: true)
+            }
+        )
+        let host = UIHostingController(rootView: selectionView)
+        host.modalPresentationStyle = .pageSheet
+        present(host, animated: true)
+    }
+
+    /// Guarda los ids y muestra los nombres en el campo. El validador vuelve a normalizar
+    /// el texto al registrar (red de seguridad).
+    private func applyTechnologies(_ ids: [String], for role: UserRole) {
+        let field: PaddedTextField
+        switch role {
+        case .junior:
+            juniorTechnologyIDs = ids
+            field = juniorTechnologiesField
+        case .mentor:
+            mentorTechnologyIDs = ids
+            field = mentorTechnologiesField
+        case .client:
+            return
+        }
+        let names = ids.compactMap { TechnologyBank.technology(id: $0)?.name }
+        field.text = names.isEmpty ? nil : names.joined(separator: ", ")
+        field.isInvalid = false
+        UIAccessibility.post(notification: .layoutChanged, argument: field)
     }
 
     // MARK: - Menús desplegables

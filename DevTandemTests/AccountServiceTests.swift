@@ -94,6 +94,12 @@ final class FakeProfileRepository: ProfileRepository {
         }
     }
 
+    func update(_ profile: UserProfile, uid: String) async throws(RemoteDataError) {
+        log.entries.append("profiles.update")
+        if let saveError { throw saveError }
+        saved.append((uid, profile))
+    }
+
     func discardPendingWrites() {
         log.entries.append("profiles.discardPendingWrites")
     }

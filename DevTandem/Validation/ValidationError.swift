@@ -44,6 +44,8 @@ nonisolated enum ValidationError: LocalizedError, Equatable {
     case emptyTechnologies
     case tooManyTechnologies(maximum: Int)
     case technologyTooLong(name: String, maximum: Int)
+    /// Tecnologías que no están en el banco, con nombres del banco parecidos.
+    case unknownTechnologies(names: [String], suggestions: [String])
     case emptyGitHub
     case invalidGitHub
     case emptyInviteCode
@@ -68,7 +70,7 @@ nonisolated enum ValidationError: LocalizedError, Equatable {
             return .projectType
         case .missingExperience:
             return .experience
-        case .emptyTechnologies, .tooManyTechnologies, .technologyTooLong:
+        case .emptyTechnologies, .tooManyTechnologies, .technologyTooLong, .unknownTechnologies:
             return .technologies
         case .emptyGitHub, .invalidGitHub:
             return .githubURL
@@ -115,6 +117,15 @@ nonisolated enum ValidationError: LocalizedError, Equatable {
             return "Ingresa como máximo \(maximum) tecnologías."
         case .technologyTooLong(let name, let maximum):
             return "\"\(name)\" es demasiado largo: cada tecnología admite hasta \(maximum) caracteres."
+        case .unknownTechnologies(let names, let suggestions):
+            let quoted = names.map { "\"\($0)\"" }.joined(separator: ", ")
+            let start = names.count == 1
+                ? "No reconocemos la tecnología \(quoted)."
+                : "No reconocemos las tecnologías \(quoted)."
+            if suggestions.isEmpty {
+                return start + " Usa nombres como Swift, Kotlin, React o Firebase."
+            }
+            return start + " ¿Quisiste decir " + suggestions.joined(separator: ", ") + "?"
         case .emptyGitHub:
             return "Ingresa tu usuario o enlace de GitHub."
         case .invalidGitHub:

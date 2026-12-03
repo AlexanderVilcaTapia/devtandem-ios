@@ -13,6 +13,8 @@ struct StatTile: View {
     let label: String
     let systemImage: String
     var tint: Color = .accent
+    /// Texto para VoiceOver si el valor visible no se entiende al oírlo (por ejemplo, "…" mientras carga).
+    var accessibilityValue: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -31,7 +33,7 @@ struct StatTile: View {
         .padding(14)
         .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): \(value)")
+        .accessibilityLabel("\(label): \(accessibilityValue ?? value)")
     }
 }
 

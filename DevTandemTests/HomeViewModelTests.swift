@@ -37,7 +37,7 @@ struct HomeViewModelTests {
         let service = AccountService(auth: auth, profiles: FakeProfileRepository(log: log))
         let counter = Counter()
         signedOutCount = counter
-        viewModel = HomeViewModel(profile: Self.profile, accountService: service) {
+        viewModel = HomeViewModel(profile: Self.profile, accountService: service, projectRepository: FakeProjectRepository()) {
             counter.value += 1
         }
     }

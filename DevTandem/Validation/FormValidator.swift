@@ -110,6 +110,45 @@ nonisolated enum FormValidator {
         }
     }
 
+    // MARK: - Editar perfil
+
+    /// Valida la edición del perfil con las mismas reglas del registro: el nombre y los campos del rol.
+    /// Correo, rol, fecha de alta, código de invitación y foto no se editan aquí: se conservan de `original`.
+    static func validateProfileEdit(_ form: RegistrationForm, original: UserProfile) throws(FormValidationError) -> UserProfile {
+        var errors: [ValidationError] = []
+
+        var name = ""
+        do throws(ValidationError) {
+            name = try FieldValidators.normalizedName(form.name)
+        } catch {
+            errors.append(error)
+        }
+
+        var roleForm = form
+        let details: RoleDetails?
+        switch original.details {
+        case .client:
+            details = validateClient(roleForm, errors: &errors)
+        case .junior:
+            details = validateJunior(roleForm, errors: &errors)
+        case .mentor(let mentor):
+            // El código ya se validó al registrarse y las reglas no dejan cambiarlo.
+            roleForm.inviteCode = mentor.inviteCode
+            details = validateMentor(roleForm, errors: &errors)
+        }
+
+        guard errors.isEmpty, let details else {
+            throw FormValidationError(errors: errors)
+        }
+        return UserProfile(
+            name: name,
+            email: original.email,
+            createdAt: original.createdAt,
+            details: details,
+            photoBase64: original.photoBase64
+        )
+    }
+
     // MARK: - Secciones por rol
     // Cada una agrega sus errores a `errors` y devuelve nil si alguno de sus campos falló.
 
@@ -158,7 +197,7 @@ nonisolated enum FormValidator {
 
         var technologies: [String] = []
         do throws(ValidationError) {
-            technologies = try FieldValidators.validatedTechnologies(form.juniorTechnologies)
+            technologies = try FieldValidators.canonicalTechnologies(form.juniorTechnologies)
         } catch {
             errors.append(error)
         }
@@ -191,7 +230,7 @@ nonisolated enum FormValidator {
 
         var technologies: [String] = []
         do throws(ValidationError) {
-            technologies = try FieldValidators.validatedTechnologies(form.mentorTechnologies)
+            technologies = try FieldValidators.canonicalTechnologies(form.mentorTechnologies)
         } catch {
             errors.append(error)
         }

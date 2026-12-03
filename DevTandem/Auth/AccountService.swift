@@ -119,6 +119,19 @@ final class AccountService {
         }
     }
 
+    // MARK: - Editar perfil
+
+    /// Guarda los cambios del perfil del usuario con sesión abierta y devuelve el perfil guardado.
+    func updateProfile(_ profile: UserProfile) async throws(AccountError) -> UserProfile {
+        guard let uid = auth.currentUserID else { throw .sessionMissing }
+        do throws(RemoteDataError) {
+            try await profiles.update(profile, uid: uid)
+        } catch {
+            throw Self.accountError(from: error)
+        }
+        return profile
+    }
+
     // MARK: - Otras operaciones
 
     func sendPasswordReset(email: String) async throws(AccountError) {
@@ -127,6 +140,11 @@ final class AccountService {
 
     func signOut() throws(AccountError) {
         try auth.signOut()
+    }
+
+    /// uid del usuario con sesión abierta, o nil si no hay sesión (lo usan las pantallas de proyectos).
+    var currentUserID: String? {
+        auth.currentUserID
     }
 
     /// Cierra la sesión cuando ya hay otro error que mostrar: si falla, solo se registra.

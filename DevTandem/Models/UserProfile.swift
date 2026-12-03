@@ -12,6 +12,7 @@ import Foundation
 /// JSON que produce (contrato de datos):
 /// ```
 /// name, email, role ("client" | "junior" | "mentor"), createdAt (milisegundos desde 1970)
+/// photoBase64? (miniatura JPEG en base64, máximo 30 KB; ver `ProfilePhoto`)
 /// client: { company, industry, projectType, companySize? }
 /// junior: { experience, technologies[], githubURL, availability? }
 /// mentor: { experience, technologies[], githubURL, inviteCode, availability? }
@@ -23,20 +24,23 @@ nonisolated struct UserProfile: Codable, Equatable {
     let email: String
     let createdAt: Date
     let details: RoleDetails
+    /// Foto de perfil opcional: JPEG en base64. Los perfiles anteriores no la tienen.
+    let photoBase64: String?
 
     var role: UserRole { details.role }
 
-    init(name: String, email: String, createdAt: Date, details: RoleDetails) {
+    init(name: String, email: String, createdAt: Date, details: RoleDetails, photoBase64: String? = nil) {
         self.name = name
         self.email = email
         self.createdAt = createdAt
         self.details = details
+        self.photoBase64 = photoBase64
     }
 
     // MARK: - Codable
 
     enum CodingKeys: String, CodingKey {
-        case name, email, role, createdAt, client, junior, mentor
+        case name, email, role, createdAt, client, junior, mentor, photoBase64
     }
 
     init(from decoder: Decoder) throws {
@@ -47,6 +51,7 @@ nonisolated struct UserProfile: Codable, Equatable {
         // Se lee como Double para aceptar enteros (como los de ServerValue.timestamp()) y decimales.
         let milliseconds = try container.decode(Double.self, forKey: .createdAt)
         createdAt = Date(timeIntervalSince1970: milliseconds / 1000)
+        photoBase64 = try container.decodeIfPresent(String.self, forKey: .photoBase64)
 
         // Un rol desconocido lanza DecodingError.dataCorrupted; si falta el bloque del rol, keyNotFound.
         let role = try container.decode(UserRole.self, forKey: .role)
@@ -66,6 +71,7 @@ nonisolated struct UserProfile: Codable, Equatable {
         try container.encode(email, forKey: .email)
         try container.encode(role, forKey: .role)
         try container.encode(Self.milliseconds(from: createdAt), forKey: .createdAt)
+        try container.encodeIfPresent(photoBase64, forKey: .photoBase64)
 
         switch details {
         case .client(let client):

@@ -13,7 +13,8 @@ import Observation
 @MainActor
 @Observable
 final class HomeViewModel {
-    let profile: UserProfile
+    /// Perfil con sesión abierta. Cambia al guardar "Editar perfil".
+    private(set) var profile: UserProfile
 
     /// Muestra el diálogo "¿Cerrar sesión?".
     var isConfirmingSignOut = false
@@ -27,13 +28,28 @@ final class HomeViewModel {
         set { if !newValue { signOutError = nil } }
     }
 
-    @ObservationIgnored private let accountService: AccountService
+    /// Servicios que comparten las pantallas de proyectos (un único repositorio para toda la app).
+    @ObservationIgnored let accountService: AccountService
+    @ObservationIgnored let projectRepository: ProjectRepository
     @ObservationIgnored private let onSignedOut: () -> Void
 
-    init(profile: UserProfile, accountService: AccountService, onSignedOut: @escaping () -> Void) {
+    init(
+        profile: UserProfile,
+        accountService: AccountService,
+        projectRepository: ProjectRepository,
+        onSignedOut: @escaping () -> Void
+    ) {
         self.profile = profile
         self.accountService = accountService
+        self.projectRepository = projectRepository
         self.onSignedOut = onSignedOut
+    }
+
+    /// ViewModel de "Editar perfil" a partir del perfil actual.
+    func makeEditProfileViewModel() -> EditProfileViewModel {
+        EditProfileViewModel(profile: profile, accountService: accountService) { [weak self] updated in
+            self?.profile = updated
+        }
     }
 
     /// Fecha de registro en formato largo según el idioma del dispositivo.
