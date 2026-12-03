@@ -117,9 +117,9 @@ struct ProposalEditorView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityLabel("Complejidad del hito \(index + 1)")
-            field("Días estimados (\(ProjectLimits.minimumEstimatedDays) a \(ProjectLimits.maximumEstimatedDays))", text: milestoneBinding(id: id, \.estimatedDays), field: .milestoneDays(index))
+            field("\(ProjectLimits.minimumEstimatedDays) a \(ProjectLimits.maximumEstimatedDays)", label: "Días estimados", text: milestoneBinding(id: id, \.estimatedDays), field: .milestoneDays(index))
                 .keyboardType(.numberPad)
-            field("Monto en soles (\(ProjectLimits.minimumAmount) a \(ProjectLimits.maximumAmount))", text: milestoneBinding(id: id, \.amount), field: .milestoneAmount(index))
+            field("\(ProjectLimits.minimumAmount) a \(ProjectLimits.maximumAmount)", label: "Monto en soles", text: milestoneBinding(id: id, \.amount), field: .milestoneAmount(index))
                 .keyboardType(.numberPad)
         } header: {
             HStack {
@@ -138,18 +138,31 @@ struct ProposalEditorView: View {
         }
     }
 
-    /// Campo de texto con su error debajo (en rojo y anunciado por VoiceOver).
+    /// Campo de texto con su error debajo (en rojo y anunciado por VoiceOver). Con `label`, la etiqueta
+    /// queda fija a la izquierda y el valor a la derecha (para los números, que solos no se entienden).
     private func field(
         _ title: String,
+        label: String? = nil,
         text: Binding<String>,
         field: ProjectFormField,
         axis: Axis = .horizontal
     ) -> some View {
         let error = viewModel.error(for: field)
         return VStack(alignment: .leading, spacing: 4) {
-            TextField(title, text: text, axis: axis)
-                .focused($focusedField, equals: field)
-                .accessibilityHint(error ?? "")
+            if let label {
+                LabeledContent(label) {
+                    TextField(title, text: text)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .focused($focusedField, equals: field)
+                        .accessibilityLabel(label)
+                        .accessibilityHint(error ?? "")
+                }
+            } else {
+                TextField(title, text: text, axis: axis)
+                    .focused($focusedField, equals: field)
+                    .accessibilityHint(error ?? "")
+            }
             if let error {
                 Text(error)
                     .font(.caption)
