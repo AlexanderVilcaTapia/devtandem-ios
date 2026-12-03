@@ -13,6 +13,9 @@ struct JuniorProjectsView: View {
     @State private var available: ProjectListViewModel
     @State private var mine: ProjectListViewModel
     @State private var selectedProjectID: String?
+    /// Proyecto tal como estaba al abrirlo. Desde ahí el detalle lo sigue en vivo por su cuenta,
+    /// aunque pase de "Para ti" a "Mis proyectos" o salga de la lista.
+    @State private var openedProject: Project?
 
     private let repository: ProjectRepository
     private let accountService: AccountService
@@ -88,6 +91,7 @@ struct JuniorProjectsView: View {
                 )
             } else {
                 ProjectTableView(sections: sections) { id in
+                    openedProject = (available.projects + mine.projects).first { $0.id == id }
                     selectedProjectID = id
                 } onRetry: { sectionID in
                     sectionID == Self.availableSection ? available.retry() : mine.retry()
@@ -100,7 +104,7 @@ struct JuniorProjectsView: View {
         .task(id: available.reloadToken) { await available.load() }
         .task(id: mine.reloadToken) { await mine.load() }
         .navigationDestination(item: $selectedProjectID) { id in
-            if let project = (available.projects + mine.projects).first(where: { $0.id == id }) {
+            if let project = openedProject, project.id == id {
                 JuniorProjectDetailScreen(
                     project: project,
                     repository: repository,
@@ -123,14 +127,20 @@ struct JuniorProjectsView: View {
 /// Detalle del proyecto para el junior: coincidencias con su perfil, "Postular" y, si ya postuló,
 /// "Retirar postulación" mientras el senior no elija.
 private struct JuniorProjectDetailScreen: View {
-    /// Versión en vivo del proyecto (llega de las listas).
-    let project: Project
+    /// El proyecto en vivo: un solo listener que comparte con la postulación.
+    @State private var liveProject: LiveProjectViewModel
     @State private var viewModel: ApplyViewModel
 
     init(project: Project, repository: ProjectRepository, accountService: AccountService, juniorName: String, junior: JuniorProfile) {
-        self.project = project
-        _viewModel = State(initialValue: ApplyViewModel(
+        let liveProject = LiveProjectViewModel(
             project: project,
+            repository: repository,
+            viewerRole: .junior,
+            uid: accountService.currentUserID
+        )
+        _liveProject = State(initialValue: liveProject)
+        _viewModel = State(initialValue: ApplyViewModel(
+            liveProject: liveProject,
             repository: repository,
             accountService: accountService,
             juniorName: juniorName,
@@ -139,19 +149,20 @@ private struct JuniorProjectDetailScreen: View {
     }
 
     var body: some View {
-        ProjectDetailView(project: project, viewerRole: .junior) {
+        ProjectDetailView(project: liveProject.project, viewerRole: .junior, liveProject: liveProject) {
             if viewModel.isChosen {
                 Section {
                     Label("¡El senior te eligió! El proyecto ya está en «Mis proyectos».", systemImage: "checkmark.seal.fill")
                         .foregroundStyle(Color.brandGreen)
                 }
-            } else if project.status == .evaluated {
+            } else {
                 applicationSections
             }
         }
+        .task(id: liveProject.reloadToken) { await liveProject.load() }
         .task(id: viewModel.reloadToken) { await viewModel.load() }
-        .onChange(of: project) { _, updated in
-            viewModel.project = updated
+        .onChange(of: viewModel.canWithdraw) { _, _ in
+            viewModel.stateChanged()
         }
         .confirmationDialog("¿Retirar tu postulación?", isPresented: $viewModel.isConfirmingWithdrawal, titleVisibility: .visible) {
             Button("Retirar postulación", role: .destructive) {
@@ -260,7 +271,11 @@ private struct JuniorProjectDetailScreen: View {
             } header: {
                 Text("Tu postulación")
             } footer: {
-                Text("Si el senior te elige, el proyecto pasará a «Mis proyectos».")
+                if let reason = viewModel.stateLockReason {
+                    Label(reason, systemImage: "lock.fill")
+                } else {
+                    Text("Si el senior te elige, el proyecto pasará a «Mis proyectos».")
+                }
             }
         }
     }

@@ -32,20 +32,22 @@ final class ApplyViewModel {
     private(set) var errorMessage: String?
     private(set) var notice: String?
 
-    /// Versión en vivo del proyecto: la vista la actualiza cuando cambia (por ejemplo, al ser elegido).
-    var project: Project
+    /// Proyecto en vivo (listener del detalle): si el senior elige, todo se actualiza y se bloquea solo.
+    let liveProject: LiveProjectViewModel
     @ObservationIgnored private let repository: ProjectRepository
     @ObservationIgnored private let accountService: AccountService
     @ObservationIgnored private let juniorName: String
     @ObservationIgnored private let junior: JuniorProfile
 
-    init(project: Project, repository: ProjectRepository, accountService: AccountService, juniorName: String, junior: JuniorProfile) {
-        self.project = project
+    init(liveProject: LiveProjectViewModel, repository: ProjectRepository, accountService: AccountService, juniorName: String, junior: JuniorProfile) {
+        self.liveProject = liveProject
         self.repository = repository
         self.accountService = accountService
         self.juniorName = juniorName
         self.junior = junior
     }
+
+    var project: Project { liveProject.project }
 
     /// Tecnologías del stack que también están en el perfil del junior.
     var matches: [Technology] {
@@ -69,17 +71,37 @@ final class ApplyViewModel {
         return project.juniorId == uid
     }
 
+    /// true si el proyecto sigue esperando junior, confirmado en vivo.
+    private var isWaitingForJunior: Bool {
+        liveProject.isLive && project.status == .evaluated && project.juniorId == nil
+    }
+
     var canApply: Bool {
-        blockedReason == nil && state == .none && !isSaving
+        isWaitingForJunior && blockedReason == nil && state == .none && !isSaving
     }
 
     var canWithdraw: Bool {
-        project.status == .evaluated && application != nil && !isSaving
+        isWaitingForJunior && application != nil && !isSaving
+    }
+
+    /// Por qué ya no se puede postular ni retirarse: el estado no está confirmado o el senior ya eligió.
+    var stateLockReason: String? {
+        if isChosen { return nil }
+        if let reason = liveProject.blockedReason { return reason }
+        if project.status != .evaluated || project.juniorId != nil { return LiveProjectViewModel.closedForJunior }
+        return nil
+    }
+
+    /// El estado cambió: si había una confirmación abierta y ya no se puede retirar, se cierra.
+    func stateChanged() {
+        if !canWithdraw && !isSaving {
+            isConfirmingWithdrawal = false
+        }
     }
 
     /// Motivo por el que no se puede postular, para mostrarlo junto al botón deshabilitado.
     var blockedReason: String? {
-        if project.status != .evaluated { return "El senior ya eligió a un junior para este proyecto." }
+        if let reason = stateLockReason { return reason }
         if !outdatedTechnologies.isEmpty { return ProjectError.profileNeedsUpdate.errorDescription }
         if matches.isEmpty { return "Ninguna tecnología de tu perfil coincide con el stack de este proyecto." }
         return nil
