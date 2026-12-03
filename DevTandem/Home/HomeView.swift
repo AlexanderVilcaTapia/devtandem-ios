@@ -73,7 +73,12 @@ struct HomeView: View {
     private var dashboard: some View {
         switch viewModel.profile.details {
         case .client(let client):
-            ClientDashboardView(name: viewModel.profile.name, client: client)
+            ClientDashboardView(
+                name: viewModel.profile.name,
+                client: client,
+                repository: viewModel.projectRepository,
+                accountService: viewModel.accountService
+            )
         case .junior(let junior):
             JuniorDashboardView(name: viewModel.profile.name, junior: junior)
         case .mentor(let mentor):

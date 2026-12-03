@@ -7,33 +7,99 @@
 
 import SwiftUI
 
-/// Panel de inicio del cliente: datos reales de su empresa y proyectos de muestra con pagos en custodia.
+/// Panel de inicio del cliente: datos de su empresa, resumen de pagos en custodia y sus proyectos
+/// en vivo (con el estado de cada uno). El botón "+" abre el formulario para publicar un proyecto.
 struct ClientDashboardView: View {
     let name: String
     let client: ClientProfile
-    var projects: [SampleProject] = SampleData.clientProjects
+
+    @State private var list: ProjectListViewModel
+    @State private var newProject: NewProjectViewModel?
+    @State private var isPublishing = false
+    @State private var selectedProjectID: String?
+    /// Aviso tras publicar un proyecto.
+    @State private var publishedNotice: String?
+
+    private let repository: ProjectRepository
+    private let accountService: AccountService
+
+    init(name: String, client: ClientProfile, repository: ProjectRepository, accountService: AccountService) {
+        self.name = name
+        self.client = client
+        self.repository = repository
+        self.accountService = accountService
+        _list = State(initialValue: ProjectListViewModel(
+            repository: repository,
+            query: ProjectQueries.client(uid: accountService.currentUserID ?? "")
+        ))
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ProfileHeader(name: name, role: .client, greeting: "Hola,")
                 companyCard
-                SampleNotice()
+
+                if let publishedNotice {
+                    Label(publishedNotice, systemImage: "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.brandGreen)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 summaryCard
 
-                SectionHeader(title: "Tus proyectos", subtitle: "Avance por hitos y estado del pago")
-                ForEach(projects) { project in
-                    ProjectCard(project: project)
-                }
+                SectionHeader(title: "Tus proyectos", subtitle: "Estado en vivo, avance por hitos y pago")
+                projectsContent
 
                 EscrowExplainerCard()
             }
             .padding()
         }
         .background(Color.screenBackground)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    startPublishing()
+                } label: {
+                    Label("Publicar proyecto", systemImage: "plus")
+                }
+            }
+        }
+        .sheet(isPresented: $isPublishing) {
+            if let newProject {
+                NewProjectView(viewModel: newProject) {
+                    isPublishing = false
+                }
+            }
+        }
+        .task(id: list.reloadToken) { await list.load() }
+        .navigationDestination(item: $selectedProjectID) { id in
+            if let project = list.projects.first(where: { $0.id == id }) {
+                ProjectDetailView(project: project) {
+                    EmptyView()
+                }
+            } else {
+                ContentUnavailableView("Este proyecto ya no está disponible", systemImage: "tray")
+            }
+        }
     }
 
-    // MARK: Datos reales
+    private func startPublishing() {
+        publishedNotice = nil
+        newProject = NewProjectViewModel(
+            repository: repository,
+            accountService: accountService,
+            clientName: name,
+            company: client.company
+        ) { _ in
+            isPublishing = false
+            publishedNotice = "Proyecto publicado. Un mentor senior lo revisará y definirá el stack."
+        }
+        isPublishing = true
+    }
+
+    // MARK: Empresa
 
     private var companyCard: some View {
         Card("Tu empresa", systemImage: "building.2") {
@@ -48,52 +114,97 @@ struct ClientDashboardView: View {
         }
     }
 
-    // MARK: Muestra
+    // MARK: Resumen
 
     private var summaryCard: some View {
-        let inEscrow = projects
-            .flatMap(\.milestones)
-            .filter { $0.status != .released }
-            .reduce(Decimal(0)) { $0 + $1.amount }
-        let released = projects
-            .flatMap(\.milestones)
-            .filter { $0.status == .released }
-            .reduce(Decimal(0)) { $0 + $1.amount }
+        let milestones = list.projects.flatMap(\.record.milestones)
+        let inEscrow = milestones.filter { $0.status != .released }.reduce(0) { $0 + $1.amount }
+        let released = milestones.filter { $0.status == .released }.reduce(0) { $0 + $1.amount }
 
-        return Card("Resumen", systemImage: "chart.pie", isSample: true) {
+        return Card("Resumen", systemImage: "chart.pie") {
             AdaptiveStack {
-                StatTile(value: "\(projects.count)", label: "Proyectos activos", systemImage: "folder.fill")
-                StatTile(value: SampleData.soles(inEscrow), label: "En custodia", systemImage: "lock.fill", tint: .orange)
-                StatTile(value: SampleData.soles(released), label: "Liberado", systemImage: "checkmark.circle.fill", tint: .brandGreen)
+                StatTile(value: "\(list.projects.count)", label: "Proyectos", systemImage: "folder.fill")
+                StatTile(value: Money.soles(inEscrow), label: "En custodia", systemImage: "lock.fill", tint: .orange)
+                StatTile(value: Money.soles(released), label: "Liberado", systemImage: "checkmark.circle.fill", tint: .brandGreen)
+            }
+        }
+    }
+
+    // MARK: Proyectos
+
+    @ViewBuilder
+    private var projectsContent: some View {
+        switch list.state {
+        case .loading:
+            ProgressView("Cargando tus proyectos…")
+                .frame(maxWidth: .infinity)
+                .padding()
+        case .empty:
+            Card {
+                Text("Aún no publicas proyectos.")
+                    .font(.headline)
+                Text("Publica uno con sus hitos: un mentor senior lo revisará y luego lo tomará un junior.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Publicar mi primer proyecto") {
+                    startPublishing()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        case .failed(let error):
+            Card {
+                Label(error.errorDescription ?? "No se pudieron cargar tus proyectos.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Reintentar") {
+                    list.retry()
+                }
+                .buttonStyle(.bordered)
+            }
+        case .loaded(let projects):
+            ForEach(projects) { project in
+                Button {
+                    selectedProjectID = project.id
+                } label: {
+                    ProjectCard(project: project)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Abre el detalle del proyecto")
             }
         }
     }
 }
 
-/// Tarjeta de un proyecto de muestra: equipo, avance e hitos con su estado de pago.
+/// Tarjeta de un proyecto del cliente: estado, equipo, avance e hitos con su estado de pago.
 private struct ProjectCard: View {
-    let project: SampleProject
+    let project: Project
 
-    private var releasedCount: Int {
-        project.milestones.filter { $0.status == .released }.count
+    private var team: String {
+        switch (project.mentorName, project.juniorName) {
+        case (nil, _): return "Esperando que un mentor lo evalúe"
+        case (let mentor?, nil): return "Mentor: \(mentor) · esperando junior"
+        case (let mentor?, let junior?): return "Mentor: \(mentor) · Junior: \(junior)"
+        }
     }
 
     var body: some View {
-        Card(project.name, systemImage: "folder.fill", isSample: true) {
-            Text("Junior: \(project.juniorName) · Mentor: \(project.mentorName)")
+        Card(project.title, systemImage: "folder.fill") {
+            ProjectStatusBadge(status: project.status)
+            Text(team)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            ProgressBar(progress: project.progress, label: "Avance de \(project.name)", tint: .brandGreen)
-            Text("\(releasedCount) de \(project.milestones.count) hitos liberados · Total \(SampleData.soles(project.totalAmount))")
+            ProgressBar(progress: project.progress, label: "Avance de \(project.title)", tint: .brandGreen)
+            Text("\(project.releasedCount) de \(project.milestones.count) hitos liberados · Total \(Money.soles(project.totalAmount))")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Divider()
 
-            ForEach(project.milestones) { milestone in
+            ForEach(Array(project.milestones.enumerated()), id: \.offset) { _, milestone in
                 MilestoneRow(milestone: milestone)
             }
         }
@@ -102,7 +213,7 @@ private struct ProjectCard: View {
 
 /// Fila de un hito: estado del pago (ícono y texto), título y monto.
 private struct MilestoneRow: View {
-    let milestone: SampleMilestone
+    let milestone: Milestone
 
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
 
@@ -117,7 +228,7 @@ private struct MilestoneRow: View {
                 AdaptiveStack(spacing: 4) {
                     Text(milestone.status.title)
                         .foregroundStyle(milestone.status.tint)
-                    Text(SampleData.soles(milestone.amount))
+                    Text(Money.soles(milestone.amount))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -178,7 +289,12 @@ private extension ClientDashboardView {
         let profile = UserProfile.previewClient
         if case .client(let client) = profile.details {
             NavigationStack {
-                ClientDashboardView(name: profile.name, client: client)
+                ClientDashboardView(
+                    name: profile.name,
+                    client: client,
+                    repository: PreviewProjectRepository(projects: Project.previewProjects),
+                    accountService: .preview()
+                )
                     .navigationTitle("Inicio")
                     .navigationBarTitleDisplayMode(.inline)
             }
