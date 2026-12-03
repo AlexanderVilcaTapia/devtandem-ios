@@ -5,12 +5,15 @@
 //  Created by Alexander Manuel Vilca Tapia on 2/12/26.
 //
 
+import PhotosUI
 import SwiftUI
 
 /// Pantalla "Editar perfil". Se abre en una hoja desde la pestaña Perfil.
 struct EditProfileView: View {
     @Bindable var viewModel: EditProfileViewModel
     let onClose: () -> Void
+
+    @State private var photoItem: PhotosPickerItem?
 
     var body: some View {
         NavigationStack {
@@ -24,6 +27,8 @@ struct EditProfileView: View {
                         }
                     }
                 }
+
+                photoSection
 
                 Section {
                     TextField("Nombre completo", text: $viewModel.name)
@@ -58,6 +63,7 @@ struct EditProfileView: View {
                         Button("Guardar") {
                             Task { await viewModel.save() }
                         }
+                        .disabled(viewModel.isProcessingPhoto)
                     }
                 }
             }
@@ -66,11 +72,63 @@ struct EditProfileView: View {
             .onChange(of: viewModel.didSave) { _, saved in
                 if saved { onClose() }
             }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task { await viewModel.loadPhoto(from: item) }
+            }
+            .onChange(of: viewModel.photoError) { _, message in
+                if let message {
+                    AccessibilityNotification.Announcement(message).post()
+                }
+            }
             .onChange(of: viewModel.errorMessages) { _, messages in
                 if let first = messages.first {
                     AccessibilityNotification.Announcement(first).post()
                 }
             }
+        }
+    }
+
+    // MARK: - Foto
+
+    private var photoSection: some View {
+        // La etiqueta del PhotosPicker es un closure Sendable: recibe el texto ya calculado.
+        let pickerTitle = viewModel.photoBase64 == nil ? "Elegir foto" : "Cambiar foto"
+        return Section {
+            HStack(spacing: 16) {
+                AvatarView(name: viewModel.name, tint: viewModel.role.tint, size: 72, photoBase64: viewModel.photoBase64)
+                VStack(alignment: .leading, spacing: 10) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label(pickerTitle, systemImage: "photo.on.rectangle")
+                    }
+                    .buttonStyle(.borderless)
+                    if viewModel.photoBase64 != nil {
+                        Button(role: .destructive) {
+                            viewModel.removePhoto()
+                            photoItem = nil
+                        } label: {
+                            Label("Quitar foto", systemImage: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Spacer(minLength: 0)
+                if viewModel.isProcessingPhoto {
+                    ProgressView()
+                        .accessibilityLabel("Preparando la foto")
+                }
+            }
+            .padding(.vertical, 4)
+
+            if let message = viewModel.photoError {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .font(.subheadline)
+            }
+        } header: {
+            Text("Foto")
+        } footer: {
+            Text("Se guarda una miniatura de \(ProfilePhoto.maximumPixelSize) px (máximo 30 KB) en tu perfil. Los cambios se aplican al pulsar «Guardar».")
         }
     }
 

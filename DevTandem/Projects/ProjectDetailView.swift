@@ -13,6 +13,8 @@ struct ProjectDetailView<Actions: View>: View {
     let project: Project
     private let actions: Actions
 
+    @Environment(\.viewerIdentity) private var viewer
+
     init(project: Project, @ViewBuilder actions: () -> Actions) {
         self.project = project
         self.actions = actions()
@@ -46,9 +48,9 @@ struct ProjectDetailView<Actions: View>: View {
             }
 
             Section("Equipo") {
-                LabeledContent("Cliente", value: project.clientName)
-                LabeledContent("Mentor", value: project.mentorName ?? "Sin asignar")
-                LabeledContent("Junior", value: project.juniorName ?? "Sin asignar")
+                teamRow("Cliente", name: project.clientName, uid: project.clientId, role: .client)
+                teamRow("Mentor", name: project.mentorName, uid: project.mentorId, role: .mentor)
+                teamRow("Junior", name: project.juniorName, uid: project.juniorId, role: .junior)
             }
 
             Section {
@@ -70,6 +72,29 @@ struct ProjectDetailView<Actions: View>: View {
         }
         .navigationTitle("Proyecto")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension ProjectDetailView {
+    /// Fila del equipo con avatar. Solo se ve la foto del usuario actual: las reglas no dejan leer
+    /// perfiles ajenos, así que los demás muestran sus iniciales.
+    private func teamRow(_ title: String, name: String?, uid: String?, role: UserRole) -> some View {
+        LabeledContent(title) {
+            if let name {
+                HStack(spacing: 8) {
+                    Text(name)
+                    AvatarView(
+                        name: name,
+                        tint: role.tint,
+                        size: 28,
+                        photoBase64: uid != nil && uid == viewer.uid ? viewer.photoBase64 : nil,
+                        font: .caption.weight(.bold)
+                    )
+                }
+            } else {
+                Text("Sin asignar")
+            }
+        }
     }
 }
 

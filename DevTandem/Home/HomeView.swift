@@ -34,6 +34,10 @@ struct HomeView: View {
             }
         }
         .tint(viewModel.profile.role.tint)
+        .environment(\.viewerIdentity, ViewerIdentity(
+            uid: viewModel.accountService.currentUserID,
+            photoBase64: viewModel.profile.photoBase64
+        ))
     }
 
     /// Pestaña "Proyectos": el mentor evalúa proyectos abiertos y el junior toma los evaluados.

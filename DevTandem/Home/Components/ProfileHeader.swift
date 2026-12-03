@@ -7,11 +7,14 @@
 
 import SwiftUI
 
-/// Encabezado con las iniciales en un círculo, el saludo, el nombre y el rol como insignia.
+/// Encabezado del usuario actual: su foto (o sus iniciales) en un círculo, el saludo, el nombre
+/// y el rol como insignia. La foto llega por el entorno (`viewerIdentity`).
 struct ProfileHeader: View {
     let name: String
     let role: UserRole
     var greeting: String?
+
+    @Environment(\.viewerIdentity) private var viewer
 
     @ScaledMetric(relativeTo: .largeTitle) private var avatarSize: CGFloat = 60
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -21,12 +24,7 @@ struct ProfileHeader: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
         layout {
-            Text(Self.initials(from: name))
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Color.onAccent)
-                .frame(width: avatarSize, height: avatarSize)
-                .background(role.tint.gradient, in: Circle())
-                .accessibilityHidden(true)
+            AvatarView(name: name, tint: role.tint, size: avatarSize, photoBase64: viewer.photoBase64)
 
             VStack(alignment: .leading, spacing: 4) {
                 if let greeting {

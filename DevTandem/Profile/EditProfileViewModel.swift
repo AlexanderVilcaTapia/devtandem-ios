@@ -7,6 +7,8 @@
 
 import Foundation
 import Observation
+import PhotosUI
+import SwiftUI
 
 /// Estado de "Editar perfil": nombre y campos del rol. Correo, rol, fecha de alta y código de
 /// invitación no se editan. Valida con las mismas reglas del registro (`FormValidator`).
@@ -31,6 +33,11 @@ final class EditProfileViewModel: Identifiable {
     var technologies: [String] = []
     var gitHub = ""
 
+    /// Foto que se guardará (JPEG en base64), o nil para quitarla.
+    private(set) var photoBase64: String?
+    private(set) var isProcessingPhoto = false
+    private(set) var photoError: String?
+
     private(set) var isSaving = false
     /// Mensajes de validación o del servidor, en español.
     private(set) var errorMessages: [String] = []
@@ -50,6 +57,7 @@ final class EditProfileViewModel: Identifiable {
         self.accountService = accountService
         self.onSaved = onSaved
         name = profile.name
+        photoBase64 = profile.photoBase64
 
         var storedTechnologies: [String] = []
         switch profile.details {
@@ -84,15 +92,67 @@ final class EditProfileViewModel: Identifiable {
         invalidFields.contains(field)
     }
 
+    // MARK: - Foto
+
+    /// Carga la foto elegida, la reduce y la comprime fuera del hilo principal.
+    func loadPhoto(from item: PhotosPickerItem) async {
+        isProcessingPhoto = true
+        photoError = nil
+        defer { isProcessingPhoto = false }
+
+        let data: Data
+        do {
+            guard let loaded = try await item.loadTransferable(type: Data.self) else {
+                photoError = ProfilePhotoError.loadFailed.errorDescription
+                return
+            }
+            data = loaded
+        } catch {
+            photoError = ProfilePhotoError.loadFailed.errorDescription
+            return
+        }
+
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<String, ProfilePhotoError> in
+            do {
+                return .success(try ProfilePhotoEncoder.makeThumbnailBase64(from: data))
+            } catch let error as ProfilePhotoError {
+                return .failure(error)
+            } catch {
+                return .failure(.unreadableImage)
+            }
+        }.value
+
+        switch result {
+        case .success(let base64):
+            photoBase64 = base64
+        case .failure(let error):
+            photoError = error.errorDescription
+        }
+    }
+
+    func removePhoto() {
+        photoBase64 = nil
+        photoError = nil
+    }
+
+    // MARK: - Guardar
+
     /// Valida y guarda. Si no hubo cambios, solo cierra.
     func save() async {
-        guard !isSaving else { return }
+        guard !isSaving, !isProcessingPhoto else { return }
         errorMessages = []
         invalidFields = []
 
         let updated: UserProfile
         do throws(FormValidationError) {
-            updated = try FormValidator.validateProfileEdit(makeForm(), original: original)
+            let validated = try FormValidator.validateProfileEdit(makeForm(), original: original)
+            updated = UserProfile(
+                name: validated.name,
+                email: validated.email,
+                createdAt: validated.createdAt,
+                details: validated.details,
+                photoBase64: photoBase64
+            )
         } catch {
             errorMessages = error.errors.compactMap(\.errorDescription)
             invalidFields = Set(error.fields)
