@@ -42,3 +42,14 @@ struct LiveProjectStatusSection: View {
         }
     }
 }
+
+extension View {
+    /// Escucha el proyecto mientras esta vista está en pantalla; el listener se quita al salir.
+    /// Las pantallas que se apilan sobre el detalle (comparador, detalle del postulante) también lo llaman:
+    /// al apilarlas, el detalle desaparece y SwiftUI cancela su `.task`, así que el listener pasa a la de arriba.
+    func followingLiveProject(_ liveProject: LiveProjectViewModel?) -> some View {
+        task(id: liveProject?.reloadToken) {
+            await liveProject?.load()
+        }
+    }
+}

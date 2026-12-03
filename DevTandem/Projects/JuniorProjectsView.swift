@@ -148,7 +148,7 @@ private struct JuniorProjectDetailScreen: View {
                 applicationSections
             }
         }
-        .task(id: liveProject.reloadToken) { await liveProject.load() }
+        .followingLiveProject(liveProject)
         .task(id: viewModel.reloadToken) { await viewModel.load() }
         .onChange(of: viewModel.canWithdraw) { _, _ in
             viewModel.stateChanged()

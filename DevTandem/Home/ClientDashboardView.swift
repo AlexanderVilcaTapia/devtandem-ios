@@ -218,7 +218,7 @@ private struct ClientProjectDetailScreen: View {
                 }
             }
         }
-        .task(id: liveProject.reloadToken) { await liveProject.load() }
+        .followingLiveProject(liveProject)
         .navigationDestination(isPresented: $isComparing) {
             ProposalComparisonView(liveProject: liveProject, repository: repository)
         }

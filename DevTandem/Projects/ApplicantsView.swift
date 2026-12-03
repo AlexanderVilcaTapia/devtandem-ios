@@ -195,6 +195,7 @@ struct ApplicantDetailView: View {
         }
         .navigationTitle("Postulante")
         .navigationBarTitleDisplayMode(.inline)
+        .followingLiveProject(viewModel.liveProject)
         .onChange(of: viewModel.canSelect) { _, _ in
             viewModel.stateChanged()
         }

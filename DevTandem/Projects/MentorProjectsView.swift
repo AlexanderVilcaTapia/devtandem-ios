@@ -135,7 +135,7 @@ private struct MentorProjectDetailScreen: View {
                 proposalSections
             }
         }
-        .task(id: liveProject.reloadToken) { await liveProject.load() }
+        .followingLiveProject(liveProject)
         .task(id: viewModel.reloadToken) { await viewModel.load() }
         .task(id: "\(applicants.reloadToken)-\(project.status.rawValue)") {
             // Solo el senior asignado puede leer las postulaciones (también después de elegir, para ver

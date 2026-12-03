@@ -65,6 +65,7 @@ struct ProposalComparisonView: View {
         .navigationTitle("Propuestas")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: viewModel.reloadToken) { await viewModel.load() }
+        .followingLiveProject(viewModel.liveProject)
         .alert(
             "¿Aceptar esta propuesta?",
             isPresented: Binding(
