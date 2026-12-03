@@ -86,9 +86,27 @@ final class PreviewProfileRepository: ProfileRepository {
 /// Repositorio de proyectos sin Firebase, para los #Preview: lista fija y escrituras que siempre funcionan.
 final class PreviewProjectRepository: ProjectRepository {
     private let projects: [Project]
+    /// Si es true, cada consulta devuelve solo los proyectos que le corresponden: por estado, o los que
+    /// tienen senior (consulta por `mentorId`) o junior (por `juniorId`), como si el usuario de la vista
+    /// previa fuera ese senior o ese junior. Si es false, toda consulta devuelve la lista completa.
+    private let filtersByQuery: Bool
+    /// Proyectos donde el usuario de la vista previa ya envió su propuesta o su postulación.
+    private let ownEntryProjectIDs: Set<String>
 
-    init(projects: [Project] = []) {
+    init(projects: [Project] = [], filtersByQuery: Bool = false, ownEntryProjectIDs: Set<String> = []) {
         self.projects = projects
+        self.filtersByQuery = filtersByQuery
+        self.ownEntryProjectIDs = ownEntryProjectIDs
+    }
+
+    private func matches(_ project: Project, _ query: ProjectQuery) -> Bool {
+        guard filtersByQuery else { return true }
+        switch query.orderByChild {
+        case ProjectQueries.statusField: return project.status.rawValue == query.equalTo
+        case ProjectQueries.mentorIdField: return project.mentorId != nil
+        case ProjectQueries.juniorIdField: return project.juniorId != nil
+        default: return true
+        }
     }
 
     func create(_ record: ProjectRecord) async throws(RemoteDataError) -> String {
@@ -96,7 +114,7 @@ final class PreviewProjectRepository: ProjectRepository {
     }
 
     func projects(matching query: ProjectQuery) -> AsyncStream<ProjectListEvent> {
-        let projects = projects
+        let projects = projects.filter { matches($0, query) }
         return AsyncStream { continuation in
             continuation.yield(.loaded(projects))
         }
@@ -110,8 +128,11 @@ final class PreviewProjectRepository: ProjectRepository {
     }
 
     func application(forProject projectId: String, juniorId: String) -> AsyncStream<LiveEvent<Application?>> {
-        AsyncStream { continuation in
-            continuation.yield(.loaded(nil))
+        let application = ownEntryProjectIDs.contains(projectId)
+            ? Application.previewApplications(projectId: projectId).first
+            : nil
+        return AsyncStream { continuation in
+            continuation.yield(.loaded(application))
         }
     }
 
@@ -129,8 +150,11 @@ final class PreviewProjectRepository: ProjectRepository {
     }
 
     func proposal(forProject projectId: String, mentorId: String) -> AsyncStream<LiveEvent<Proposal?>> {
-        AsyncStream { continuation in
-            continuation.yield(.loaded(nil))
+        let proposal = ownEntryProjectIDs.contains(projectId)
+            ? Proposal.previewProposals(projectId: projectId).first
+            : nil
+        return AsyncStream { continuation in
+            continuation.yield(.loaded(proposal))
         }
     }
 

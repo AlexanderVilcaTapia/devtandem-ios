@@ -40,6 +40,21 @@ final class ProjectListViewModel {
         return []
     }
 
+    /// Cantidad de proyectos, solo si la lista ya respondió: nil mientras carga o si falló
+    /// (así ninguna cifra muestra un cero que no es real).
+    var loadedCount: Int? {
+        switch state {
+        case .empty: return 0
+        case .loaded(let projects): return projects.count
+        case .loading, .failed: return nil
+        }
+    }
+
+    /// true si llegó al límite de la consulta: puede haber más proyectos que no se pidieron.
+    var reachedLimit: Bool {
+        (query.limitToFirst).map { projects.count >= $0 } ?? false
+    }
+
     /// Escucha la lista hasta que la tarea se cancele o Firebase cancele el listener.
     func load() async {
         state = .loading
