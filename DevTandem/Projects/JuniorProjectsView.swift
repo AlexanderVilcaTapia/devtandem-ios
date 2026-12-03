@@ -216,6 +216,7 @@ private struct JuniorProjectDetailScreen: View {
                 } label: {
                     HStack {
                         Label("Postular", systemImage: "hand.raised.fill")
+                            .foregroundStyle(viewModel.canApply ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         Spacer()
                         if viewModel.isSaving {
                             ProgressView()
@@ -247,6 +248,7 @@ private struct JuniorProjectDetailScreen: View {
                 } label: {
                     HStack {
                         Label("Retirar postulación", systemImage: "xmark.circle")
+                            .foregroundStyle(viewModel.canWithdraw ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                         Spacer()
                         if viewModel.isSaving {
                             ProgressView()
