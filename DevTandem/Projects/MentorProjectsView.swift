@@ -12,10 +12,8 @@ import SwiftUI
 struct MentorProjectsView: View {
     @State private var open: ProjectListViewModel
     @State private var mine: ProjectListViewModel
-    @State private var selectedProjectID: String?
-    /// Proyecto tal como estaba al abrirlo. Desde ahí el detalle lo sigue en vivo por su cuenta,
-    /// aunque salga de la lista (por ejemplo, al aceptar el cliente otra propuesta).
-    @State private var openedProject: Project?
+    /// Proyecto abierto: el detalle lo sigue en vivo aunque salga de la lista (por ejemplo, al aceptar el cliente otra propuesta).
+    @State private var openedProject: OpenedProject?
 
     private let repository: ProjectRepository
     private let accountService: AccountService
@@ -73,8 +71,7 @@ struct MentorProjectsView: View {
                 )
             } else {
                 ProjectTableView(sections: sections) { id in
-                    openedProject = (open.projects + mine.projects).first { $0.id == id }
-                    selectedProjectID = id
+                    openedProject = (open.projects + mine.projects).first { $0.id == id }.map(OpenedProject.init)
                 } onRetry: { sectionID in
                     sectionID == Self.openSection ? open.retry() : mine.retry()
                 }
@@ -85,22 +82,14 @@ struct MentorProjectsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: open.reloadToken) { await open.load() }
         .task(id: mine.reloadToken) { await mine.load() }
-        .navigationDestination(item: $selectedProjectID) { id in
-            if let project = openedProject, project.id == id {
-                MentorProjectDetailScreen(
-                    project: project,
-                    repository: repository,
-                    accountService: accountService,
-                    mentorName: mentorName
-                )
-                .id(id)
-            } else {
-                ContentUnavailableView(
-                    "Este proyecto ya no está disponible",
-                    systemImage: "tray",
-                    description: Text("El cliente pudo haber aceptado otra propuesta.")
-                )
-            }
+        .navigationDestination(item: $openedProject) { opened in
+            MentorProjectDetailScreen(
+                project: opened.project,
+                repository: repository,
+                accountService: accountService,
+                mentorName: mentorName
+            )
+            .id(opened.id)
         }
     }
 }

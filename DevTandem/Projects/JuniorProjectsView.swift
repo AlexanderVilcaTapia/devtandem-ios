@@ -12,10 +12,8 @@ import SwiftUI
 struct JuniorProjectsView: View {
     @State private var available: ProjectListViewModel
     @State private var mine: ProjectListViewModel
-    @State private var selectedProjectID: String?
-    /// Proyecto tal como estaba al abrirlo. Desde ahí el detalle lo sigue en vivo por su cuenta,
-    /// aunque pase de "Para ti" a "Mis proyectos" o salga de la lista.
-    @State private var openedProject: Project?
+    /// Proyecto abierto: el detalle lo sigue en vivo aunque pase de "Para ti" a "Mis proyectos" o salga de la lista.
+    @State private var openedProject: OpenedProject?
 
     private let repository: ProjectRepository
     private let accountService: AccountService
@@ -91,8 +89,7 @@ struct JuniorProjectsView: View {
                 )
             } else {
                 ProjectTableView(sections: sections) { id in
-                    openedProject = (available.projects + mine.projects).first { $0.id == id }
-                    selectedProjectID = id
+                    openedProject = (available.projects + mine.projects).first { $0.id == id }.map(OpenedProject.init)
                 } onRetry: { sectionID in
                     sectionID == Self.availableSection ? available.retry() : mine.retry()
                 }
@@ -103,23 +100,15 @@ struct JuniorProjectsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: available.reloadToken) { await available.load() }
         .task(id: mine.reloadToken) { await mine.load() }
-        .navigationDestination(item: $selectedProjectID) { id in
-            if let project = openedProject, project.id == id {
-                JuniorProjectDetailScreen(
-                    project: project,
-                    repository: repository,
-                    accountService: accountService,
-                    juniorName: juniorName,
-                    junior: junior
-                )
-                .id(id)
-            } else {
-                ContentUnavailableView(
-                    "Este proyecto ya no está disponible",
-                    systemImage: "tray",
-                    description: Text("El senior pudo haber elegido a otro junior.")
-                )
-            }
+        .navigationDestination(item: $openedProject) { opened in
+            JuniorProjectDetailScreen(
+                project: opened.project,
+                repository: repository,
+                accountService: accountService,
+                juniorName: juniorName,
+                junior: junior
+            )
+            .id(opened.id)
         }
     }
 }

@@ -17,9 +17,8 @@ struct ClientDashboardView: View {
     /// Formulario abierto en la hoja. La hoja se presenta con `sheet(item:)` a partir de este valor:
     /// con `sheet(isPresented:)` + `if let`, la hoja se armaba antes de ver el ViewModel y quedaba en blanco.
     @State private var newProject: NewProjectViewModel?
-    @State private var selectedProjectID: String?
-    /// Proyecto tal como estaba al abrirlo. Desde ahí el detalle lo sigue en vivo por su cuenta.
-    @State private var openedProject: Project?
+    /// Proyecto abierto: el detalle lo sigue en vivo por su cuenta.
+    @State private var openedProject: OpenedProject?
     /// Aviso tras publicar un proyecto.
     @State private var publishedNotice: String?
 
@@ -75,17 +74,13 @@ struct ClientDashboardView: View {
             }
         }
         .task(id: list.reloadToken) { await list.load() }
-        .navigationDestination(item: $selectedProjectID) { id in
-            if let project = openedProject, project.id == id {
-                ClientProjectDetailScreen(
-                    project: project,
-                    repository: repository,
-                    uid: accountService.currentUserID
-                )
-                .id(id)
-            } else {
-                ContentUnavailableView("Este proyecto ya no está disponible", systemImage: "tray")
-            }
+        .navigationDestination(item: $openedProject) { opened in
+            ClientProjectDetailScreen(
+                project: opened.project,
+                repository: repository,
+                uid: accountService.currentUserID
+            )
+            .id(opened.id)
         }
     }
 
@@ -168,8 +163,7 @@ struct ClientDashboardView: View {
         case .loaded(let projects):
             ForEach(projects) { project in
                 Button {
-                    openedProject = project
-                    selectedProjectID = project.id
+                    openedProject = OpenedProject(project: project)
                 } label: {
                     ProjectCard(project: project, repository: repository)
                 }
