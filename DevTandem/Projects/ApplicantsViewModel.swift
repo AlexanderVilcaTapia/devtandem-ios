@@ -27,16 +27,28 @@ final class ApplicantsViewModel {
     var pendingSelection: Application?
     private(set) var selectingJuniorID: String?
     private(set) var errorMessage: String?
-    /// Junior elegido en esta pantalla.
-    private(set) var chosenName: String?
+    /// Junior elegido en esta pantalla, mientras llega el proyecto actualizado.
+    private var selectedHere: Application?
 
-    /// Versión en vivo del proyecto: la vista la actualiza cuando cambia.
-    var project: Project
+    /// Proyecto en vivo (listener del detalle): el junior elegido sale de aquí, aunque se haya elegido en otro dispositivo.
+    let liveProject: LiveProjectViewModel
     @ObservationIgnored private let repository: ProjectRepository
 
-    init(project: Project, repository: ProjectRepository) {
-        self.project = project
+    init(liveProject: LiveProjectViewModel, repository: ProjectRepository) {
+        self.liveProject = liveProject
         self.repository = repository
+    }
+
+    var project: Project { liveProject.project }
+
+    /// Nombre del junior elegido (nil si aún no se elige).
+    var chosenName: String? {
+        project.juniorName ?? selectedHere?.juniorName
+    }
+
+    /// Id del junior elegido (nil si aún no se elige).
+    var chosenJuniorID: String? {
+        project.juniorId ?? selectedHere?.juniorId
     }
 
     var applications: [Application] {
@@ -49,8 +61,24 @@ final class ApplicantsViewModel {
         project.record.sharedTechnologies(with: application.snapshot.technologies)
     }
 
+    /// Solo se elige con el proyecto esperando junior, confirmado en vivo, y sin otra elección en curso.
     var canSelect: Bool {
-        project.status == .evaluated && selectingJuniorID == nil && chosenName == nil
+        liveProject.isLive && project.status == .evaluated && chosenJuniorID == nil && selectingJuniorID == nil
+    }
+
+    /// Por qué no se puede elegir, si aún no hay junior elegido (si lo hay, la vista muestra quién).
+    var lockReason: String? {
+        guard chosenJuniorID == nil else { return nil }
+        if let reason = liveProject.blockedReason { return reason }
+        if project.status != .evaluated { return "El proyecto ya no espera junior." }
+        return nil
+    }
+
+    /// El estado cambió: si había una confirmación abierta y ya no se puede elegir, se cierra.
+    func stateChanged() {
+        if !canSelect && selectingJuniorID == nil {
+            pendingSelection = nil
+        }
     }
 
     /// Escucha las postulaciones hasta que la tarea se cancele o Firebase cancele el listener.
@@ -89,7 +117,7 @@ final class ApplicantsViewModel {
         do throws(RemoteDataError) {
             try await repository.selectJunior(application)
             selectingJuniorID = nil
-            chosenName = application.juniorName
+            selectedHere = application
         } catch {
             selectingJuniorID = nil
             errorMessage = ProjectError.fromSelecting(error).errorDescription

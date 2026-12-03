@@ -127,7 +127,7 @@ private struct MentorProjectDetailScreen: View {
             accountService: accountService,
             mentorName: mentorName
         ))
-        _applicants = State(initialValue: ApplicantsViewModel(project: project, repository: repository))
+        _applicants = State(initialValue: ApplicantsViewModel(liveProject: liveProject, repository: repository))
     }
 
     private var project: Project { liveProject.project }
@@ -149,14 +149,12 @@ private struct MentorProjectDetailScreen: View {
         .task(id: liveProject.reloadToken) { await liveProject.load() }
         .task(id: viewModel.reloadToken) { await viewModel.load() }
         .task(id: "\(applicants.reloadToken)-\(project.status.rawValue)") {
-            // Solo el senior asignado puede leer las postulaciones, y solo importan mientras elige.
-            // El id incluye el estado: si el cliente acepta con la pantalla abierta, empieza a escuchar.
-            if viewModel.isAccepted && project.status == .evaluated {
+            // Solo el senior asignado puede leer las postulaciones (también después de elegir, para ver
+            // quién fue el elegido). El id incluye el estado: si el cliente acepta con la pantalla abierta,
+            // empieza a escuchar.
+            if viewModel.isAccepted {
                 await applicants.load()
             }
-        }
-        .onChange(of: project) { _, updated in
-            applicants.project = updated
         }
         .onChange(of: viewModel.canChange) { _, _ in
             viewModel.stateChanged()

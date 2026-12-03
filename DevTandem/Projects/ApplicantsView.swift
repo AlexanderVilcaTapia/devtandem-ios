@@ -38,22 +38,33 @@ struct ApplicantsSection: View {
                     NavigationLink {
                         ApplicantDetailView(application: application, viewModel: viewModel)
                     } label: {
-                        ApplicantRow(application: application, matches: viewModel.matches(for: application).count)
+                        ApplicantRow(
+                            application: application,
+                            matches: viewModel.matches(for: application).count,
+                            isChosen: viewModel.chosenJuniorID == application.juniorId
+                        )
                     }
                 }
             }
         } header: {
             Text("Postulantes")
         } footer: {
-            Text("Ordenados por tecnologías en común con el stack. Al elegir a uno, el proyecto empieza.")
+            if let reason = viewModel.lockReason {
+                Label(reason, systemImage: "lock.fill")
+            } else if viewModel.chosenName != nil {
+                Text("Los demás postulantes ya no se pueden elegir.")
+            } else {
+                Text("Ordenados por tecnologías en común con el stack. Al elegir a uno, el proyecto empieza.")
+            }
         }
     }
 }
 
-/// Fila de un postulante: nombre, experiencia y coincidencias con el stack.
+/// Fila de un postulante: nombre, experiencia, coincidencias con el stack y si es el elegido.
 private struct ApplicantRow: View {
     let application: Application
     let matches: Int
+    let isChosen: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -64,6 +75,11 @@ private struct ApplicantRow: View {
                 Text(application.snapshot.experience.title)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if isChosen {
+                    Label("Elegido", systemImage: "checkmark.seal.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.brandGreen)
+                }
             }
             Spacer()
             Text(JuniorProjectsView.matchesText(matches))
@@ -145,8 +161,13 @@ struct ApplicantDetailView: View {
 
             if let name = viewModel.chosenName {
                 Section {
-                    Label("Elegiste a \(name).", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(Color.brandGreen)
+                    if viewModel.chosenJuniorID == application.juniorId {
+                        Label("Elegiste a \(name).", systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(Color.brandGreen)
+                    } else {
+                        Label("El proyecto ya tiene junior: \(name).", systemImage: "person.crop.circle.badge.xmark")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Section {
@@ -164,12 +185,19 @@ struct ApplicantDetailView: View {
                     }
                     .disabled(!viewModel.canSelect)
                 } footer: {
-                    Text("Al elegirlo, el proyecto pasa a «En curso» y los demás postulantes ya no se pueden elegir.")
+                    if let reason = viewModel.lockReason {
+                        Label(reason, systemImage: "lock.fill")
+                    } else {
+                        Text("Al elegirlo, el proyecto pasa a «En curso» y los demás postulantes ya no se pueden elegir.")
+                    }
                 }
             }
         }
         .navigationTitle("Postulante")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: viewModel.canSelect) { _, _ in
+            viewModel.stateChanged()
+        }
         .confirmationDialog(
             "¿Elegir a \(application.juniorName)?",
             isPresented: Binding(
