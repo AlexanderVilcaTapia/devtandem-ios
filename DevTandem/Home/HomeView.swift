@@ -40,7 +40,8 @@ struct HomeView: View {
         ))
     }
 
-    /// Pestaña "Proyectos": el mentor evalúa proyectos abiertos y el junior toma los evaluados.
+    /// Pestaña "Proyectos": el senior propone en los abiertos y elige junior en los suyos;
+    /// el junior postula a los que tienen senior asignado.
     /// El cliente ve los suyos en el Inicio.
     @ViewBuilder
     private var projectsTab: some View {
@@ -62,7 +63,7 @@ struct HomeView: View {
                     repository: viewModel.projectRepository,
                     accountService: viewModel.accountService,
                     juniorName: viewModel.profile.name,
-                    juniorTechnologies: junior.technologies
+                    junior: junior
                 )
             }
             .tabItem {
