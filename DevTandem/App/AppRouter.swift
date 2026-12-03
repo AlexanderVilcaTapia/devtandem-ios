@@ -15,11 +15,18 @@ final class AppRouter {
 
     private let window: UIWindow
     private let accountService: AccountService
+    /// Único repositorio de proyectos de la app. No toca Firebase hasta el primer uso.
+    private let projectRepository: ProjectRepository
     private let logger = Logger(subsystem: "com.devtandem.app", category: "AppRouter")
 
-    init(window: UIWindow, accountService: AccountService = AccountService()) {
+    init(
+        window: UIWindow,
+        accountService: AccountService = AccountService(),
+        projectRepository: ProjectRepository = RealtimeProjectRepository()
+    ) {
         self.window = window
         self.accountService = accountService
+        self.projectRepository = projectRepository
     }
 
     /// Muestra la pantalla de arranque, que restaura la sesión y avisa el destino.
@@ -64,7 +71,11 @@ final class AppRouter {
     }
 
     private func showHome(_ profile: UserProfile) {
-        let viewModel = HomeViewModel(profile: profile, accountService: accountService) { [weak self] in
+        let viewModel = HomeViewModel(
+            profile: profile,
+            accountService: accountService,
+            projectRepository: projectRepository
+        ) { [weak self] in
             self?.showLogin()
         }
         setRoot(UIHostingController(rootView: HomeView(viewModel: viewModel)), animated: true)

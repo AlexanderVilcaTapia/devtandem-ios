@@ -115,7 +115,12 @@ struct ProfileView: View {
 private extension ProfileView {
     static func preview(_ profile: UserProfile) -> some View {
         NavigationStack {
-            ProfileView(viewModel: HomeViewModel(profile: profile, accountService: .preview(), onSignedOut: {}))
+            ProfileView(viewModel: HomeViewModel(
+                profile: profile,
+                accountService: .preview(),
+                projectRepository: PreviewProjectRepository(),
+                onSignedOut: {}
+            ))
                 .navigationTitle("Perfil")
         }
     }

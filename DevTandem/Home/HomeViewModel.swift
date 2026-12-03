@@ -27,12 +27,20 @@ final class HomeViewModel {
         set { if !newValue { signOutError = nil } }
     }
 
-    @ObservationIgnored private let accountService: AccountService
+    /// Servicios que comparten las pantallas de proyectos (un único repositorio para toda la app).
+    @ObservationIgnored let accountService: AccountService
+    @ObservationIgnored let projectRepository: ProjectRepository
     @ObservationIgnored private let onSignedOut: () -> Void
 
-    init(profile: UserProfile, accountService: AccountService, onSignedOut: @escaping () -> Void) {
+    init(
+        profile: UserProfile,
+        accountService: AccountService,
+        projectRepository: ProjectRepository,
+        onSignedOut: @escaping () -> Void
+    ) {
         self.profile = profile
         self.accountService = accountService
+        self.projectRepository = projectRepository
         self.onSignedOut = onSignedOut
     }
 

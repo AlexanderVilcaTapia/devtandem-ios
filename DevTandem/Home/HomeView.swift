@@ -7,7 +7,8 @@
 
 import SwiftUI
 
-/// Pantalla principal después del login: pestaña "Inicio" con el panel del rol y pestaña "Perfil".
+/// Pantalla principal después del login: pestaña "Inicio" con el panel del rol, "Proyectos"
+/// (mentor y junior) y "Perfil".
 struct HomeView: View {
     let viewModel: HomeViewModel
 
@@ -22,6 +23,8 @@ struct HomeView: View {
                 Label("Inicio", systemImage: "house.fill")
             }
 
+            projectsTab
+
             NavigationStack {
                 ProfileView(viewModel: viewModel)
                     .navigationTitle("Perfil")
@@ -31,6 +34,26 @@ struct HomeView: View {
             }
         }
         .tint(viewModel.profile.role.tint)
+    }
+
+    /// Pestaña "Proyectos": el mentor evalúa proyectos abiertos. El cliente ve los suyos en el Inicio.
+    @ViewBuilder
+    private var projectsTab: some View {
+        switch viewModel.profile.details {
+        case .mentor:
+            NavigationStack {
+                MentorProjectsView(
+                    repository: viewModel.projectRepository,
+                    accountService: viewModel.accountService,
+                    mentorName: viewModel.profile.name
+                )
+            }
+            .tabItem {
+                Label("Proyectos", systemImage: "tray.full.fill")
+            }
+        case .client, .junior:
+            EmptyView()
+        }
     }
 
     @ViewBuilder
@@ -49,7 +72,12 @@ struct HomeView: View {
 #if DEBUG
 private extension HomeView {
     static func preview(_ profile: UserProfile) -> HomeView {
-        HomeView(viewModel: HomeViewModel(profile: profile, accountService: .preview(), onSignedOut: {}))
+        HomeView(viewModel: HomeViewModel(
+            profile: profile,
+            accountService: .preview(),
+            projectRepository: PreviewProjectRepository(projects: Project.previewProjects),
+            onSignedOut: {}
+        ))
     }
 }
 
