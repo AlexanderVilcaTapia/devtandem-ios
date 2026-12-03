@@ -76,7 +76,19 @@ struct ClientDashboardView: View {
         .navigationDestination(item: $selectedProjectID) { id in
             if let project = list.projects.first(where: { $0.id == id }) {
                 ProjectDetailView(project: project, viewerRole: .client) {
-                    EmptyView()
+                    if project.status == .open {
+                        Section {
+                            NavigationLink {
+                                ProposalComparisonView(project: project, repository: repository)
+                            } label: {
+                                ProposalCountLabel(project: project, repository: repository)
+                            }
+                        } header: {
+                            Text("Propuestas de seniors")
+                        } footer: {
+                            Text("Compáralas y acepta una. La propuesta aceptada es vinculante.")
+                        }
+                    }
                 }
             } else {
                 ContentUnavailableView("Este proyecto ya no está disponible", systemImage: "tray")
@@ -165,7 +177,7 @@ struct ClientDashboardView: View {
                 Button {
                     selectedProjectID = project.id
                 } label: {
-                    ProjectCard(project: project)
+                    ProjectCard(project: project, repository: repository)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Abre el detalle del proyecto")
@@ -177,10 +189,11 @@ struct ClientDashboardView: View {
 /// Tarjeta de un proyecto del cliente: estado, equipo y, con senior asignado, avance e hitos con su pago.
 private struct ProjectCard: View {
     let project: Project
+    let repository: ProjectRepository
 
     private var team: String {
         switch (project.mentorName, project.juniorName) {
-        case (nil, _): return "Recibiendo propuestas de seniors"
+        case (nil, _): return "Aún sin senior asignado"
         case (let mentor?, nil): return "Senior: \(mentor) · eligiendo junior"
         case (let mentor?, let junior?): return "Senior: \(mentor) · Junior: \(junior)"
         }
@@ -210,6 +223,7 @@ private struct ProjectCard: View {
                 Text("Presupuesto de referencia: \(Money.soles(project.referenceBudget))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                ProposalCountLabel(project: project, repository: repository)
             }
         }
     }
