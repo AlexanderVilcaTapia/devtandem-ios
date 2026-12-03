@@ -11,13 +11,30 @@ import SwiftUI
 /// días, reparto e hitos de cada una. "Aceptar propuesta" pide confirmación porque es vinculante.
 struct ProposalComparisonView: View {
     @State private var viewModel: ProposalComparisonViewModel
+    @Environment(\.dismiss) private var dismiss
 
-    init(project: Project, repository: ProjectRepository) {
-        _viewModel = State(initialValue: ProposalComparisonViewModel(project: project, repository: repository))
+    /// `liveProject` es el listener del detalle: si el proyecto deja de estar abierto, todo se bloquea.
+    init(liveProject: LiveProjectViewModel, repository: ProjectRepository) {
+        _viewModel = State(initialValue: ProposalComparisonViewModel(
+            project: liveProject.project,
+            liveProject: liveProject,
+            repository: repository
+        ))
     }
 
     var body: some View {
         List {
+            if let liveProject = viewModel.liveProject {
+                LiveProjectStatusSection(liveProject: liveProject)
+            }
+
+            if let reason = viewModel.lockReason, viewModel.liveProject?.blockedReason == nil {
+                Section {
+                    Label(reason, systemImage: "lock.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+
             Section {
                 LabeledContent("Proyecto", value: viewModel.project.title)
                 LabeledContent("Tu presupuesto de referencia") {
@@ -66,6 +83,15 @@ struct ProposalComparisonView: View {
         .onChange(of: viewModel.errorMessage) { _, message in
             if let message {
                 AccessibilityNotification.Announcement(message).post()
+            }
+        }
+        .onChange(of: viewModel.canAccept) { _, _ in
+            viewModel.stateChanged()
+        }
+        .onChange(of: viewModel.shouldReturnToDetail) { _, shouldReturn in
+            if shouldReturn {
+                AccessibilityNotification.Announcement("El proyecto ya tiene senior asignado.").post()
+                dismiss()
             }
         }
     }
@@ -185,11 +211,16 @@ struct ProposalCountLabel: View {
 
 #if DEBUG
 #Preview("Comparador") {
+    let repository = PreviewProjectRepository(projects: Project.previewProjects)
+    let liveProject = LiveProjectViewModel(
+        project: Project.previewProjects[2],
+        repository: repository,
+        viewerRole: .client,
+        uid: "uid-vista-previa"
+    )
     NavigationStack {
-        ProposalComparisonView(
-            project: Project.previewProjects[2],
-            repository: PreviewProjectRepository(projects: Project.previewProjects)
-        )
+        ProposalComparisonView(liveProject: liveProject, repository: repository)
     }
+    .task { await liveProject.load() }
 }
 #endif

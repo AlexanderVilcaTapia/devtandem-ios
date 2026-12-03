@@ -31,13 +31,18 @@ final class ProposalComparisonViewModel {
     /// Senior de la propuesta aceptada en esta pantalla.
     private(set) var acceptedMentorName: String?
 
-    let project: Project
+    /// Proyecto en vivo del detalle. nil en la tarjeta, que solo cuenta propuestas (y nunca acepta).
+    let liveProject: LiveProjectViewModel?
+    @ObservationIgnored private let initialProject: Project
     @ObservationIgnored private let repository: ProjectRepository
 
-    init(project: Project, repository: ProjectRepository) {
-        self.project = project
+    init(project: Project, liveProject: LiveProjectViewModel? = nil, repository: ProjectRepository) {
+        self.initialProject = project
+        self.liveProject = liveProject
         self.repository = repository
     }
+
+    var project: Project { liveProject?.project ?? initialProject }
 
     var proposals: [Proposal] {
         if case .loaded(let proposals) = state { return proposals }
@@ -54,9 +59,30 @@ final class ProposalComparisonViewModel {
         }
     }
 
-    /// Solo se acepta mientras el proyecto está abierto y no hay otra aceptación en curso.
+    /// Solo se acepta mientras el proyecto está abierto (confirmado en vivo) y no hay otra aceptación en curso.
     var canAccept: Bool {
-        project.status == .open && acceptingMentorID == nil && acceptedMentorName == nil
+        (liveProject?.isLive ?? false) && project.status == .open && acceptingMentorID == nil && acceptedMentorName == nil
+    }
+
+    /// Por qué no se puede aceptar (nil si se puede, si se está comprobando o si se aceptó aquí).
+    var lockReason: String? {
+        guard acceptedMentorName == nil else { return nil }
+        if let reason = liveProject?.blockedReason { return reason }
+        if project.status != .open { return "Este proyecto ya tiene senior asignado: ya no se pueden aceptar propuestas." }
+        return nil
+    }
+
+    /// true si el proyecto dejó de estar abierto sin que se aceptara en esta pantalla
+    /// (por ejemplo, desde otro dispositivo): la vista vuelve al detalle con el estado nuevo.
+    var shouldReturnToDetail: Bool {
+        project.status != .open && acceptedMentorName == nil && acceptingMentorID == nil
+    }
+
+    /// El estado cambió: si la alerta "¿Aceptar esta propuesta?" estaba abierta y ya no se puede aceptar, se cierra.
+    func stateChanged() {
+        if !canAccept && acceptingMentorID == nil {
+            pendingAcceptance = nil
+        }
     }
 
     /// Escucha las propuestas hasta que la tarea se cancele o Firebase cancele el listener.

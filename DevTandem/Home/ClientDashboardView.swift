@@ -18,6 +18,8 @@ struct ClientDashboardView: View {
     /// con `sheet(isPresented:)` + `if let`, la hoja se armaba antes de ver el ViewModel y quedaba en blanco.
     @State private var newProject: NewProjectViewModel?
     @State private var selectedProjectID: String?
+    /// Proyecto tal como estaba al abrirlo. Desde ahí el detalle lo sigue en vivo por su cuenta.
+    @State private var openedProject: Project?
     /// Aviso tras publicar un proyecto.
     @State private var publishedNotice: String?
 
@@ -74,22 +76,13 @@ struct ClientDashboardView: View {
         }
         .task(id: list.reloadToken) { await list.load() }
         .navigationDestination(item: $selectedProjectID) { id in
-            if let project = list.projects.first(where: { $0.id == id }) {
-                ProjectDetailView(project: project, viewerRole: .client) {
-                    if project.status == .open {
-                        Section {
-                            NavigationLink {
-                                ProposalComparisonView(project: project, repository: repository)
-                            } label: {
-                                ProposalCountLabel(project: project, repository: repository)
-                            }
-                        } header: {
-                            Text("Propuestas de seniors")
-                        } footer: {
-                            Text("Compáralas y acepta una. La propuesta aceptada es vinculante.")
-                        }
-                    }
-                }
+            if let project = openedProject, project.id == id {
+                ClientProjectDetailScreen(
+                    project: project,
+                    repository: repository,
+                    uid: accountService.currentUserID
+                )
+                .id(id)
             } else {
                 ContentUnavailableView("Este proyecto ya no está disponible", systemImage: "tray")
             }
@@ -175,6 +168,7 @@ struct ClientDashboardView: View {
         case .loaded(let projects):
             ForEach(projects) { project in
                 Button {
+                    openedProject = project
                     selectedProjectID = project.id
                 } label: {
                     ProjectCard(project: project, repository: repository)
@@ -182,6 +176,57 @@ struct ClientDashboardView: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Abre el detalle del proyecto")
             }
+        }
+    }
+}
+
+/// Detalle del proyecto para el cliente, en vivo. Mientras está abierto lleva al comparador de propuestas;
+/// el comparador comparte el mismo listener y vuelve aquí si el proyecto deja de estar abierto.
+private struct ClientProjectDetailScreen: View {
+    @State private var liveProject: LiveProjectViewModel
+    @State private var isComparing = false
+    private let repository: ProjectRepository
+
+    init(project: Project, repository: ProjectRepository, uid: String?) {
+        self.repository = repository
+        _liveProject = State(initialValue: LiveProjectViewModel(
+            project: project,
+            repository: repository,
+            viewerRole: .client,
+            uid: uid
+        ))
+    }
+
+    var body: some View {
+        let project = liveProject.project
+        ProjectDetailView(project: project, viewerRole: .client, liveProject: liveProject) {
+            if project.status == .open {
+                Section {
+                    Button {
+                        isComparing = true
+                    } label: {
+                        HStack {
+                            ProposalCountLabel(project: project, repository: repository)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Abre el comparador de propuestas")
+                } header: {
+                    Text("Propuestas de seniors")
+                } footer: {
+                    Text("Compáralas y acepta una. La propuesta aceptada es vinculante.")
+                }
+            }
+        }
+        .task(id: liveProject.reloadToken) { await liveProject.load() }
+        .navigationDestination(isPresented: $isComparing) {
+            ProposalComparisonView(liveProject: liveProject, repository: repository)
         }
     }
 }
