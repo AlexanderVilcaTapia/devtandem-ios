@@ -11,12 +11,15 @@ import SwiftUI
 /// Cada rol agrega sus acciones al final (proponer, comparar propuestas, postular o elegir junior).
 struct ProjectDetailView<Actions: View>: View {
     let project: Project
+    /// Rol de quien mira: el reparto del precio resalta su parte.
+    let viewerRole: UserRole
     private let actions: Actions
 
     @Environment(\.viewerIdentity) private var viewer
 
-    init(project: Project, @ViewBuilder actions: () -> Actions) {
+    init(project: Project, viewerRole: UserRole, @ViewBuilder actions: () -> Actions) {
         self.project = project
+        self.viewerRole = viewerRole
         self.actions = actions()
     }
 
@@ -57,21 +60,20 @@ struct ProjectDetailView<Actions: View>: View {
                 teamRow("Junior", name: project.juniorName, uid: project.juniorId, role: .junior)
             }
 
-            if let price = project.price {
+            if let breakdown = project.priceBreakdown {
                 Section {
                     ForEach(Array(project.milestones.enumerated()), id: \.offset) { index, milestone in
-                        MilestoneDetailRow(number: index + 1, milestone: milestone)
-                    }
-                    LabeledContent("Precio total") {
-                        Text(Money.soles(price))
-                            .font(.headline)
-                            .monospacedDigit()
+                        MilestonePlanRow(number: index + 1, plan: milestone.plan, escrowStatus: milestone.escrowStatus)
                     }
                     LabeledContent("Duración estimada", value: DayCount.text(project.totalDays))
                 } header: {
                     Text("Hitos")
                 } footer: {
                     Text("Cada monto queda en custodia hasta que se aprueba el hito. Los pagos de DevTándem son simulados.")
+                }
+
+                Section("Precio y reparto") {
+                    PriceBreakdownCard(breakdown: breakdown, viewerRole: viewerRole)
                 }
             }
 
@@ -105,26 +107,29 @@ extension ProjectDetailView {
     }
 }
 
-/// Fila de un hito con su monto, días, complejidad y el estado del pago.
-private struct MilestoneDetailRow: View {
+/// Fila de un hito con su monto, días, complejidad y, si ya hay senior asignado, el estado del pago.
+struct MilestonePlanRow: View {
     let number: Int
-    let milestone: Milestone
+    let plan: MilestonePlan
+    var escrowStatus: EscrowStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(number). \(milestone.title)")
+                Text("\(number). \(plan.title)")
                     .font(.body.weight(.medium))
                 Spacer()
-                Text(Money.soles(milestone.amount))
+                Text(Money.soles(plan.amount))
                     .monospacedDigit()
             }
-            Text("\(DayCount.text(milestone.estimatedDays)) · Complejidad \(milestone.complexity.title.lowercased())")
+            Text("\(DayCount.text(plan.estimatedDays)) · Complejidad \(plan.complexity.title.lowercased())")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Label(milestone.escrowStatus.title, systemImage: milestone.escrowStatus.symbolName)
-                .font(.caption)
-                .foregroundStyle(milestone.escrowStatus == .released ? Color.brandGreen : .orange)
+            if let escrowStatus {
+                Label(escrowStatus.title, systemImage: escrowStatus.symbolName)
+                    .font(.caption)
+                    .foregroundStyle(escrowStatus == .released ? Color.brandGreen : .orange)
+            }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -157,7 +162,7 @@ struct ProjectStatusBadge: View {
 #if DEBUG
 #Preview("Detalle de proyecto") {
     NavigationStack {
-        ProjectDetailView(project: Project.previewProjects[0]) {
+        ProjectDetailView(project: Project.previewProjects[0], viewerRole: .client) {
             EmptyView()
         }
     }

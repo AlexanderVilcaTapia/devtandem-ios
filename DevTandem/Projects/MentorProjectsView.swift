@@ -83,9 +83,12 @@ struct MentorProjectsView: View {
         .task(id: mine.reloadToken) { await mine.load() }
         .navigationDestination(item: $selectedProjectID) { id in
             if let project = (open.projects + mine.projects).first(where: { $0.id == id }) {
-                ProjectDetailView(project: project) {
-                    EmptyView()
-                }
+                MentorProjectDetailScreen(
+                    project: project,
+                    repository: repository,
+                    accountService: accountService,
+                    mentorName: mentorName
+                )
                 .id(id)
             } else {
                 ContentUnavailableView(
@@ -93,6 +96,143 @@ struct MentorProjectsView: View {
                     systemImage: "tray",
                     description: Text("El cliente pudo haber aceptado otra propuesta.")
                 )
+            }
+        }
+    }
+}
+
+/// Detalle del proyecto para el senior: enviar su propuesta, editarla o retirarla mientras el proyecto
+/// esté abierto; si el cliente la aceptó, queda fija (vinculante).
+private struct MentorProjectDetailScreen: View {
+    /// Versión en vivo del proyecto (llega de las listas).
+    let project: Project
+    @State private var viewModel: MentorProposalViewModel
+
+    init(project: Project, repository: ProjectRepository, accountService: AccountService, mentorName: String) {
+        self.project = project
+        _viewModel = State(initialValue: MentorProposalViewModel(
+            project: project,
+            repository: repository,
+            accountService: accountService,
+            mentorName: mentorName
+        ))
+    }
+
+    var body: some View {
+        ProjectDetailView(project: project, viewerRole: .mentor) {
+            if viewModel.isAccepted {
+                Section {
+                    Label("El cliente aceptó tu propuesta. Es vinculante: ya no se puede editar ni retirar.", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(Color.brandGreen)
+                }
+            } else if project.status == .open {
+                proposalSections
+            }
+        }
+        .task(id: viewModel.reloadToken) { await viewModel.load() }
+        .onChange(of: project) { _, updated in
+            viewModel.project = updated
+        }
+        .sheet(item: $viewModel.editor) { editor in
+            ProposalEditorView(viewModel: editor) {
+                viewModel.editor = nil
+            }
+        }
+        .confirmationDialog("¿Retirar tu propuesta?", isPresented: $viewModel.isConfirmingWithdrawal, titleVisibility: .visible) {
+            Button("Retirar propuesta", role: .destructive) {
+                Task { await viewModel.withdraw() }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("El cliente dejará de verla. Puedes enviar otra mientras el proyecto siga abierto.")
+        }
+        .onChange(of: viewModel.errorMessage) { _, message in
+            if let message {
+                AccessibilityNotification.Announcement(message).post()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var proposalSections: some View {
+        if let notice = viewModel.notice {
+            Section {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Color.brandGreen)
+            }
+        }
+        if let message = viewModel.errorMessage {
+            Section {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .font(.subheadline)
+            }
+        }
+
+        switch viewModel.state {
+        case .loading:
+            Section {
+                ProgressView("Revisando tu propuesta…")
+            }
+        case .failed(let error):
+            Section {
+                Label(error.errorDescription ?? "No se pudo cargar tu propuesta.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Button("Reintentar") {
+                    viewModel.retry()
+                }
+            }
+        case .none:
+            Section {
+                Button {
+                    viewModel.startEditing()
+                } label: {
+                    Label("Enviar propuesta", systemImage: "paperplane.fill")
+                }
+                .disabled(!viewModel.canChange)
+            } footer: {
+                Text("Propón el stack, de 1 a \(ProjectLimits.maximumMilestones) hitos y tu precio. El cliente compara todas las propuestas y elige una.")
+            }
+        case .sent(let proposal):
+            Section {
+                Label("Propuesta enviada", systemImage: "paperplane.circle.fill")
+                    .foregroundStyle(Color.brandGreen)
+                    .font(.headline)
+                Text(proposal.message)
+                    .fixedSize(horizontal: false, vertical: true)
+                TagCloud(tags: TechnologyBank.displayNames(proposal.techStack), tint: UserRole.mentor.tint)
+                    .padding(.vertical, 4)
+                ForEach(Array(proposal.milestones.enumerated()), id: \.offset) { index, plan in
+                    MilestonePlanRow(number: index + 1, plan: plan)
+                }
+                LabeledContent("Duración estimada", value: DayCount.text(proposal.totalDays))
+                PriceBreakdownCard(breakdown: proposal.priceBreakdown, viewerRole: .mentor)
+            } header: {
+                Text("Tu propuesta")
+            } footer: {
+                Text("Puedes editarla o retirarla mientras el cliente no elija. Si la acepta, es vinculante.")
+            }
+
+            Section {
+                Button {
+                    viewModel.startEditing()
+                } label: {
+                    Label("Editar propuesta", systemImage: "pencil")
+                }
+                .disabled(!viewModel.canChange)
+                Button(role: .destructive) {
+                    viewModel.requestWithdrawal()
+                } label: {
+                    HStack {
+                        Label("Retirar propuesta", systemImage: "trash")
+                        Spacer()
+                        if viewModel.isWithdrawing {
+                            ProgressView()
+                                .accessibilityLabel("Retirando propuesta")
+                        }
+                    }
+                }
+                .disabled(!viewModel.canChange)
             }
         }
     }

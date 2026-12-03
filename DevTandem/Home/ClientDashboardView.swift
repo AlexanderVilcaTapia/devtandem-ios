@@ -75,7 +75,7 @@ struct ClientDashboardView: View {
         .task(id: list.reloadToken) { await list.load() }
         .navigationDestination(item: $selectedProjectID) { id in
             if let project = list.projects.first(where: { $0.id == id }) {
-                ProjectDetailView(project: project) {
+                ProjectDetailView(project: project, viewerRole: .client) {
                     EmptyView()
                 }
             } else {

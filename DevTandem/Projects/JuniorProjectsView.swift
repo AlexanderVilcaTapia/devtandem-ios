@@ -144,7 +144,7 @@ private struct JuniorProjectDetailScreen: View {
     }
 
     var body: some View {
-        ProjectDetailView(project: project) {
+        ProjectDetailView(project: project, viewerRole: .junior) {
             if viewModel.didTake {
                 Section {
                     Label("Tomaste este proyecto. Ya aparece en «Mis proyectos».", systemImage: "checkmark.circle.fill")
