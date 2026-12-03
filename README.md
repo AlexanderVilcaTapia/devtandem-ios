@@ -17,8 +17,7 @@ Funciona:
 - Inicio de sesión, opción "Recordar mi correo" y recuperación de contraseña por correo.
 - **Sesión persistente**: si ya iniciaste sesión, la app abre directo en tu pantalla de inicio.
 - Pantalla de inicio distinta para cada rol, en SwiftUI, con modo oscuro, tipografía dinámica y
-  VoiceOver. Los proyectos, pagos y revisiones que aparecen ahí son **datos de muestra** y lo indican
-  con la etiqueta "Muestra".
+  VoiceOver. Muestra datos reales en vivo: proyectos, propuestas, postulaciones y ganancia estimada.
 - Cierre de sesión con confirmación.
 
 Pendiente:
@@ -109,7 +108,6 @@ Las pruebas no usan red ni Firebase: los servicios se reemplazan por dobles fals
 | `AccountServiceTests` | Registro con rollback, login, sesión guardada y cierre de sesión |
 | `LaunchViewModelTests` | Arranque: sin sesión, con perfil, sin perfil y sin conexión |
 | `HomeViewModelTests`, `ProfileHeaderInitialsTests` | Cierre de sesión con confirmación y errores, e iniciales del perfil |
-| `SampleDataTests` | Datos de muestra de las pantallas de inicio |
 | `RememberedEmailStoreTests` | "Recordar mi correo" |
 | `DatabaseRulesTests` | Que las reglas sigan alineadas con los enums y límites de la app |
 
