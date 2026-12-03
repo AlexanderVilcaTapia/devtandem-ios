@@ -97,6 +97,13 @@ struct ApplicantDetailView: View {
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
                 GitHubLink(urlString: application.snapshot.github)
+                NavigationLink {
+                    GitHubReposView(profileURL: application.snapshot.github)
+                } label: {
+                    Label("Repositorios públicos", systemImage: "books.vertical")
+                }
+            } footer: {
+                Text("Los repositorios se consultan en GitHub al abrirlos (máximo 60 consultas por hora sin cuenta).")
             }
 
             if let message = application.message {
