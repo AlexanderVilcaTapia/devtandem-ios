@@ -120,11 +120,10 @@ struct JuniorProjectsView: View {
     }
 }
 
-/// Detalle del proyecto para el junior: coincidencias con su perfil y "Tomar proyecto".
+/// Detalle del proyecto para el junior. La postulación llega en el siguiente commit.
 private struct JuniorProjectDetailScreen: View {
     /// Versión en vivo del proyecto (llega de las listas).
     let project: Project
-    @State private var viewModel: TakeProjectViewModel
 
     init(
         project: Project,
@@ -134,74 +133,11 @@ private struct JuniorProjectDetailScreen: View {
         juniorTechnologies: [String]
     ) {
         self.project = project
-        _viewModel = State(initialValue: TakeProjectViewModel(
-            project: project,
-            repository: repository,
-            accountService: accountService,
-            juniorName: juniorName,
-            juniorTechnologies: juniorTechnologies
-        ))
     }
 
     var body: some View {
         ProjectDetailView(project: project, viewerRole: .junior) {
-            if viewModel.didTake {
-                Section {
-                    Label("Tomaste este proyecto. Ya aparece en «Mis proyectos».", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(Color.brandGreen)
-                }
-            } else if project.status == .evaluated {
-                Section("Coincidencias con tu perfil") {
-                    if viewModel.matches.isEmpty {
-                        Text("Ninguna")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        TagCloud(tags: viewModel.matches.map(\.name), tint: UserRole.junior.tint)
-                            .padding(.vertical, 4)
-                    }
-                }
-
-                if let message = viewModel.errorMessage {
-                    Section {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .font(.subheadline)
-                    }
-                }
-
-                Section {
-                    Button {
-                        viewModel.requestTake()
-                    } label: {
-                        HStack {
-                            Label("Tomar proyecto", systemImage: "hand.raised.fill")
-                            Spacer()
-                            if viewModel.isSaving {
-                                ProgressView()
-                                    .accessibilityLabel("Tomando proyecto")
-                            }
-                        }
-                    }
-                    .disabled(!viewModel.canTake)
-                } footer: {
-                    if let reason = viewModel.blockedReason {
-                        Text(reason)
-                    }
-                }
-            }
-        }
-        .confirmationDialog("¿Tomar este proyecto?", isPresented: $viewModel.isConfirming, titleVisibility: .visible) {
-            Button("Tomar proyecto") {
-                Task { await viewModel.take() }
-            }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Te comprometes a entregar los hitos; el mentor revisará tu código antes de liberar cada pago.")
-        }
-        .onChange(of: viewModel.errorMessage) { _, message in
-            if let message {
-                AccessibilityNotification.Announcement(message).post()
-            }
+            EmptyView()
         }
     }
 }

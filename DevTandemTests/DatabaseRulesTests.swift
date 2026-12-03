@@ -141,6 +141,19 @@ struct DatabaseRulesTests {
         try #require(try proposalNode(at: path)[key] as? String)
     }
 
+    /// Texto de una regla (`.validate` por defecto) en una ruta dentro de `/applications/$projectId/$juniorId`.
+    private func applicationRule(at path: [String], key: String = ".validate") throws -> String {
+        let data = try Data(contentsOf: Self.rulesURL)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rules = try #require(json["rules"] as? [String: Any])
+        let applications = try #require(rules["applications"] as? [String: Any], "No existe la regla /applications")
+        var node = try #require((applications["$projectId"] as? [String: Any])?["$juniorId"] as? [String: Any])
+        for component in path {
+            node = try #require(node[component] as? [String: Any], "No existe la regla applications/\(path.joined(separator: "/"))")
+        }
+        return try #require(node[key] as? String)
+    }
+
     private static let milestoneKeys = (1...ProjectLimits.maximumMilestones).map { "m\($0)" }
 
     @Test("Los estados de proyecto, de custodia y de complejidad coinciden con los enums")
@@ -203,6 +216,17 @@ struct DatabaseRulesTests {
         #expect(budget.contains("% 1 == 0"), "El presupuesto debe ser un entero")
         #expect(try proposalRule(at: ["message"]).contains("length <= \(ProjectLimits.maximumProposalMessageLength)"))
         #expect(try proposalRule(at: ["mentorName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
+        #expect(try applicationRule(at: ["message"]).contains("length <= \(ProjectLimits.maximumApplicationMessageLength)"))
+
+        // Snapshot de la postulación: igual al perfil del junior; cada tecnología del banco y de su perfil.
+        #expect(try applicationRule(at: ["snapshot", "experience"]).contains("/junior/experience').val()"))
+        #expect(try applicationRule(at: ["snapshot", "github"]).contains("/junior/githubURL').val()"))
+        let snapshotTechnology = try applicationRule(at: ["snapshot", "technologies", "$techId"])
+        #expect(snapshotTechnology.contains("$techId.matches(/^(" + TechnologyBank.all.map(\.id).joined(separator: "|") + ")$/)"))
+        for index in 0..<FieldValidators.maximumTechnologies {
+            #expect(snapshotTechnology.contains("/junior/technologies/\(index)').val() == $techId"))
+        }
+        #expect(!snapshotTechnology.contains("/junior/technologies/\(FieldValidators.maximumTechnologies)')"))
 
         // Stack de la propuesta: solo ids del banco, contados con el ternario, de 1 al máximo y con al menos uno iOS.
         let techStack = try proposalNode(at: ["techStack"])
@@ -265,7 +289,7 @@ struct DatabaseRulesTests {
         }
     }
 
-    @Test("Crear lo hace el cliente; aceptar, el cliente dueño con una propuesta existente; tomar, un junior; nadie borra")
+    @Test("Crear lo hace el cliente; aceptar, el cliente dueño; elegir junior, el senior asignado; nadie borra")
     func projectWriteRule() throws {
         let write = try projectRule(at: [], key: ".write")
         #expect(write.contains("newData.exists()"))
@@ -276,8 +300,12 @@ struct DatabaseRulesTests {
                                + " && root.child('users/' + auth.uid + '/role').val() == 'client'"
                                + " && newData.child('status').val() == 'evaluated'"
                                + " && root.child('proposals/' + $projectId + '/' + newData.child('mentorId').val()).exists()"))
-        #expect(write.contains("data.child('status').val() == 'evaluated' && root.child('users/' + auth.uid + '/role').val() == 'junior'"
-                               + " && newData.child('status').val() == 'inProgress' && newData.child('juniorId').val() == auth.uid"))
+        #expect(write.contains("data.child('status').val() == 'evaluated' && data.child('mentorId').val() == auth.uid"
+                               + " && root.child('users/' + auth.uid + '/role').val() == 'mentor'"
+                               + " && newData.child('status').val() == 'inProgress'"
+                               + " && root.child('applications/' + $projectId + '/' + newData.child('juniorId').val()).exists()"))
+        #expect(!write.contains("'/role').val() == 'junior'"), "El junior ya no toma proyectos: postula")
+        #expect(try projectRule(at: ["juniorName"]).contains("root.child('applications/' + $projectId + '/' + newData.parent().child('juniorId').val()).child('juniorName').val()"))
 
         let status = try projectRule(at: ["status"])
         #expect(status.contains("(data.val() == 'open' && newData.val() == 'evaluated')"))
@@ -289,6 +317,13 @@ struct DatabaseRulesTests {
         #expect(proposalWrite.contains("'/role').val() == 'mentor'"))
         #expect(proposalWrite.contains("root.child('projects/' + $projectId + '/status').val() == 'open'"))
         #expect(!proposalWrite.contains("newData.exists()"), "El senior puede retirar (borrar) su propuesta")
+
+        // Postulaciones: solo el propio junior y mientras el proyecto espere junior (también para retirarse).
+        let applicationWrite = try applicationRule(at: [], key: ".write")
+        #expect(applicationWrite.contains("auth.uid == $juniorId"))
+        #expect(applicationWrite.contains("'/role').val() == 'junior'"))
+        #expect(applicationWrite.contains("root.child('projects/' + $projectId + '/status').val() == 'evaluated'"))
+        #expect(!applicationWrite.contains("newData.exists()"), "El junior puede retirar (borrar) su postulación")
     }
 
     @Test("Los datos del proyecto no cambian después de escribirlos", arguments: [

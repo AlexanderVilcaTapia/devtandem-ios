@@ -26,6 +26,11 @@ nonisolated enum ProposalPaths {
     static let root = "proposals"
 }
 
+/// Rutas de las postulaciones: `/applications/{projectId}/{juniorId}`.
+nonisolated enum ApplicationPaths {
+    static let root = "applications"
+}
+
 /// Lectura y escritura de proyectos en `/projects` y de sus propuestas en `/proposals`.
 protocol ProjectRepository: AnyObject {
     /// Crea el proyecto y devuelve su id. `createdAt` lo pone el servidor.
@@ -47,8 +52,19 @@ protocol ProjectRepository: AnyObject {
     /// El cliente acepta la propuesta: el proyecto pasa a `evaluated` con el senior, el stack, el precio
     /// y los hitos de la propuesta. Las reglas comparan cada dato con la propuesta guardada.
     func acceptProposal(_ proposal: Proposal) async throws(RemoteDataError)
-    /// El junior toma un proyecto evaluado. Las reglas rechazan la escritura si ya no está evaluado.
-    func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError)
+
+    // MARK: Postulaciones
+
+    /// Postulaciones de un proyecto en vivo. Solo el senior asignado puede leerlas.
+    func applications(forProject projectId: String) -> AsyncStream<LiveEvent<[Application]>>
+    /// Postulación de un junior en vivo (nil si no postuló o se retiró).
+    func application(forProject projectId: String, juniorId: String) -> AsyncStream<LiveEvent<Application?>>
+    /// El junior postula. `createdAt` lo pone el servidor. Las reglas exigen que el snapshot coincida con su perfil.
+    func apply(_ record: ApplicationRecord, projectId: String, juniorId: String) async throws(RemoteDataError)
+    /// El junior retira (borra) su postulación. Las reglas lo rechazan si el senior ya eligió.
+    func withdrawApplication(projectId: String, juniorId: String) async throws(RemoteDataError)
+    /// El senior asignado elige al junior: el proyecto pasa a `inProgress` con juniorId, juniorName y takenAt.
+    func selectJunior(_ application: Application) async throws(RemoteDataError)
 }
 
 /// Implementación con Firebase Realtime Database.
@@ -198,20 +214,76 @@ final class RealtimeProjectRepository: ProjectRepository {
         }
     }
 
-    // MARK: - Tomar (junior)
+    // MARK: - Postulaciones
 
-    func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {
-        let reference = projectsReference.child(projectId)
+    private func applicationReference(projectId: String, juniorId: String) -> DatabaseReference {
+        database.reference(withPath: ApplicationPaths.root).child(projectId).child(juniorId)
+    }
+
+    func apply(_ record: ApplicationRecord, projectId: String, juniorId: String) async throws(RemoteDataError) {
+        var payload = try encodedDictionary(record, what: "la postulación")
+        // La fecha la pone el servidor (las reglas exigen createdAt == now).
+        payload[ApplicationRecord.CodingKeys.createdAt.rawValue] = ServerValue.timestamp()
+        let reference = applicationReference(projectId: projectId, juniorId: juniorId)
+        let outcome = await perform { completion in
+            reference.setValue(payload) { error, _ in completion(error) }
+        }
+        try handle(outcome, operation: "apply")
+    }
+
+    func withdrawApplication(projectId: String, juniorId: String) async throws(RemoteDataError) {
+        let reference = applicationReference(projectId: projectId, juniorId: juniorId)
+        let outcome = await perform { completion in
+            reference.removeValue { error, _ in completion(error) }
+        }
+        try handle(outcome, operation: "withdrawApplication")
+    }
+
+    func selectJunior(_ application: Application) async throws(RemoteDataError) {
+        typealias Keys = ProjectRecord.CodingKeys
         let values: [String: Any] = [
-            ProjectRecord.CodingKeys.status.rawValue: ProjectStatus.inProgress.rawValue,
-            ProjectRecord.CodingKeys.juniorId.rawValue: juniorId,
-            ProjectRecord.CodingKeys.juniorName.rawValue: juniorName,
-            ProjectRecord.CodingKeys.takenAt.rawValue: ServerValue.timestamp()
+            Keys.status.rawValue: ProjectStatus.inProgress.rawValue,
+            Keys.juniorId.rawValue: application.juniorId,
+            Keys.juniorName.rawValue: application.juniorName,
+            Keys.takenAt.rawValue: ServerValue.timestamp()
         ]
+        let reference = projectsReference.child(application.projectId)
         let outcome = await perform { completion in
             reference.updateChildValues(values) { error, _ in completion(error) }
         }
-        try handle(outcome, operation: "take")
+        try handle(outcome, operation: "selectJunior")
+    }
+
+    func applications(forProject projectId: String) -> AsyncStream<LiveEvent<[Application]>> {
+        let reference = database.reference(withPath: ApplicationPaths.root).child(projectId)
+        return observe(reference, what: "postulaciones") { snapshot, logger in
+            var applications: [Application] = []
+            var skipped = 0
+            for case let child as DataSnapshot in snapshot.children.allObjects {
+                do {
+                    applications.append(Application(projectId: projectId, juniorId: child.key, record: try child.data(as: ApplicationRecord.self)))
+                } catch {
+                    skipped += 1
+                }
+            }
+            if skipped > 0 {
+                logger.error("Se omitieron \(skipped, privacy: .public) postulaciones que no se pudieron decodificar")
+            }
+            return applications.sorted { $0.createdAt < $1.createdAt }
+        }
+    }
+
+    func application(forProject projectId: String, juniorId: String) -> AsyncStream<LiveEvent<Application?>> {
+        let reference = applicationReference(projectId: projectId, juniorId: juniorId)
+        return observe(reference, what: "postulación propia") { snapshot, logger in
+            guard snapshot.exists() else { return nil }
+            do {
+                return Application(projectId: projectId, juniorId: juniorId, record: try snapshot.data(as: ApplicationRecord.self))
+            } catch {
+                logger.error("La postulación propia no se pudo decodificar")
+                return nil
+            }
+        }
     }
 
     // MARK: - Escritura con tiempo máximo

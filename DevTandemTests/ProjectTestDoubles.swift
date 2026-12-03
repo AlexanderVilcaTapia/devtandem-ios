@@ -12,9 +12,7 @@ import Foundation
 @MainActor
 final class FakeProjectRepository: ProjectRepository {
     var createResult: Result<String, RemoteDataError> = .success("proyecto-nuevo")
-    var takeError: RemoteDataError?
     private(set) var createdRecords: [ProjectRecord] = []
-    private(set) var takes: [(projectId: String, juniorId: String, juniorName: String)] = []
     private(set) var requestedQueries: [ProjectQuery] = []
     private var continuations: [AsyncStream<ProjectListEvent>.Continuation] = []
 
@@ -33,10 +31,19 @@ final class FakeProjectRepository: ProjectRepository {
         return stream
     }
 
-    func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {
-        takes.append((projectId, juniorId, juniorName))
-        if let takeError { throw takeError }
+    func applications(forProject projectId: String) -> AsyncStream<LiveEvent<[Application]>> {
+        AsyncStream { $0.finish() }
     }
+
+    func application(forProject projectId: String, juniorId: String) -> AsyncStream<LiveEvent<Application?>> {
+        AsyncStream { $0.finish() }
+    }
+
+    func apply(_ record: ApplicationRecord, projectId: String, juniorId: String) async throws(RemoteDataError) {}
+
+    func withdrawApplication(projectId: String, juniorId: String) async throws(RemoteDataError) {}
+
+    func selectJunior(_ application: Application) async throws(RemoteDataError) {}
 
     func proposals(forProject projectId: String) -> AsyncStream<LiveEvent<[Proposal]>> {
         AsyncStream { $0.finish() }

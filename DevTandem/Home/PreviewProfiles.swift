@@ -102,7 +102,24 @@ final class PreviewProjectRepository: ProjectRepository {
         }
     }
 
-    func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {}
+    func applications(forProject projectId: String) -> AsyncStream<LiveEvent<[Application]>> {
+        let applications = Application.previewApplications(projectId: projectId)
+        return AsyncStream { continuation in
+            continuation.yield(.loaded(applications))
+        }
+    }
+
+    func application(forProject projectId: String, juniorId: String) -> AsyncStream<LiveEvent<Application?>> {
+        AsyncStream { continuation in
+            continuation.yield(.loaded(nil))
+        }
+    }
+
+    func apply(_ record: ApplicationRecord, projectId: String, juniorId: String) async throws(RemoteDataError) {}
+
+    func withdrawApplication(projectId: String, juniorId: String) async throws(RemoteDataError) {}
+
+    func selectJunior(_ application: Application) async throws(RemoteDataError) {}
 
     func proposals(forProject projectId: String) -> AsyncStream<LiveEvent<[Proposal]>> {
         let proposals = Proposal.previewProposals(projectId: projectId)
@@ -122,6 +139,26 @@ final class PreviewProjectRepository: ProjectRepository {
     func withdrawProposal(projectId: String, mentorId: String) async throws(RemoteDataError) {}
 
     func acceptProposal(_ proposal: Proposal) async throws(RemoteDataError) {}
+}
+
+extension Application {
+    /// Postulaciones ficticias para los #Preview.
+    static func previewApplications(projectId: String) -> [Application] {
+        [
+            Application(projectId: projectId, juniorId: "uid-junior-1", record: ApplicationRecord(
+                juniorName: "Diego Mamani",
+                message: "Ya hice una app con SwiftUI y Firebase para mi instituto.",
+                snapshot: ApplicationSnapshot(technologies: ["swift", "swiftui", "firebase", "git"], experience: .lessThanOneYear, github: "https://github.com/octocat"),
+                createdAt: Date(timeIntervalSince1970: 1_790_400_000)
+            )),
+            Application(projectId: projectId, juniorId: "uid-junior-2", record: ApplicationRecord(
+                juniorName: "Ana Torres",
+                message: nil,
+                snapshot: ApplicationSnapshot(technologies: ["kotlin", "swift"], experience: .noExperience, github: "https://github.com/ana-ejemplo"),
+                createdAt: Date(timeIntervalSince1970: 1_790_410_000)
+            ))
+        ]
+    }
 }
 
 extension Proposal {

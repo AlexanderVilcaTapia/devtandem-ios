@@ -21,11 +21,13 @@ struct ProjectErrorTests {
         #expect(ProjectError.from(remote) == expected)
     }
 
-    @Test("El permiso denegado se traduce según la operación: tomar, proponer o aceptar")
+    @Test("El permiso denegado se traduce según la operación: postular, elegir, proponer o aceptar")
     func takingPermissionDenied() {
-        #expect(ProjectError.fromTaking(.permissionDenied) == .projectUnavailable)
-        #expect(ProjectError.fromTaking(.network) == .network)
-        #expect(ProjectError.fromTaking(.timeout) == .timeout)
+        // Postulaciones y elección del junior.
+        #expect(ProjectError.fromApplying(.permissionDenied) == .notAvailableForApplications)
+        #expect(ProjectError.fromApplying(.network) == .network)
+        #expect(ProjectError.fromSelecting(.permissionDenied) == .juniorAlreadyChosen)
+        #expect(ProjectError.fromSelecting(.timeout) == .timeout)
 
         // Propuestas: el permiso denegado depende de si la propuesta ya fue aceptada.
         #expect(ProjectError.fromProposalWrite(.permissionDenied, isAccepted: false) == .notOpenAnymore)
@@ -36,7 +38,8 @@ struct ProjectErrorTests {
     }
 
     @Test("Todos los errores tienen mensaje en español sin datos técnicos de Firebase", arguments: [
-        ProjectError.network, .timeout, .permissionDenied, .projectUnavailable, .notOpenAnymore, .proposalBinding,
+        ProjectError.network, .timeout, .permissionDenied, .notAvailableForApplications, .juniorAlreadyChosen,
+        .profileNeedsUpdate, .notOpenAnymore, .proposalBinding,
         .proposalChanged, .sessionMissing, .unexpected(code: 3)
     ])
     func messages(error: ProjectError) throws {

@@ -12,8 +12,12 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
     case network
     case timeout
     case permissionDenied
-    /// Al tomar un proyecto: otro junior lo tomó antes o ya no está disponible.
-    case projectUnavailable
+    /// Al postular o retirarse: el senior ya eligió a un junior (o el perfil cambió y el snapshot ya no coincide).
+    case notAvailableForApplications
+    /// Al elegir junior: ya hay uno elegido o el junior retiró su postulación.
+    case juniorAlreadyChosen
+    /// Antes de postular: el perfil guarda tecnologías con el formato anterior (texto libre, no ids del banco).
+    case profileNeedsUpdate
     /// Al enviar o retirar una propuesta: el cliente ya aceptó otra y el proyecto dejó de estar abierto.
     case notOpenAnymore
     /// Al editar o retirar una propuesta que el cliente ya aceptó: es vinculante.
@@ -36,10 +40,15 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
         }
     }
 
-    /// Error al tomar un proyecto: las reglas rechazan la escritura si el proyecto ya no está evaluado,
-    /// así que un permiso denegado se informa como "ya no está disponible".
-    static func fromTaking(_ error: RemoteDataError) -> ProjectError {
-        error == .permissionDenied ? .projectUnavailable : from(error)
+    /// Error al postular o retirarse: las reglas rechazan la escritura si el proyecto ya no espera junior.
+    static func fromApplying(_ error: RemoteDataError) -> ProjectError {
+        error == .permissionDenied ? .notAvailableForApplications : from(error)
+    }
+
+    /// Error al elegir junior: las reglas lo rechazan si el proyecto ya no espera junior o si la
+    /// postulación ya no existe.
+    static func fromSelecting(_ error: RemoteDataError) -> ProjectError {
+        error == .permissionDenied ? .juniorAlreadyChosen : from(error)
     }
 
     /// Error al enviar, editar o retirar una propuesta. Las reglas rechazan la escritura si el proyecto
@@ -63,8 +72,12 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
             return "El servidor tardó demasiado en responder. Revisa tu conexión e inténtalo de nuevo."
         case .permissionDenied:
             return "No tienes permiso para esta acción. Contacta al administrador de DevTándem."
-        case .projectUnavailable:
-            return "Este proyecto ya no está disponible: otro junior lo tomó antes."
+        case .notAvailableForApplications:
+            return "No se pudo completar: el senior ya eligió a un junior o tu perfil cambió. Vuelve a abrir el proyecto e inténtalo de nuevo."
+        case .juniorAlreadyChosen:
+            return "No se pudo elegir: este proyecto ya tiene un junior elegido o el junior retiró su postulación."
+        case .profileNeedsUpdate:
+            return "Tu perfil guarda tecnologías con un formato anterior. Ve a Perfil → Editar perfil, elige tus tecnologías del banco y guarda; luego vuelve a postular."
         case .notOpenAnymore:
             return "Este proyecto ya no recibe propuestas: el cliente ya eligió a un senior."
         case .proposalBinding:

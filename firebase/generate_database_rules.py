@@ -306,6 +306,49 @@ def proposals_rules(technology_ids: list, ios_ids: list, complexity: list) -> di
     }
 
 
+def applications_rules(technology_ids: list) -> dict:
+    """/applications/$projectId/$juniorId: una postulación por junior y proyecto con senior asignado."""
+    author_name = "root.child('users/' + auth.uid + '/name').val()"
+    project_is_evaluated = "root.child('projects/' + $projectId + '/status').val() == 'evaluated'"
+    junior_profile = "root.child('users/' + auth.uid + '/junior"
+    # El perfil guarda las tecnologías como array (claves "0", "1", …): la del snapshot debe estar en alguno.
+    in_profile = " || ".join(
+        f"{junior_profile}/technologies/{index}').val() == $techId" for index in range(MAX_TECHNOLOGIES)
+    )
+    # Los ids solo usan [a-z0-9+_-]: '+' es el único que tiene significado en una regex.
+    bank = "|".join(identifier.replace("+", "\\+") for identifier in technology_ids)
+    return {
+        "$projectId": {
+            # El senior asignado lee todas las postulaciones (sin consultas: lee el nodo completo).
+            ".read": "auth != null && root.child('projects/' + $projectId + '/mentorId').val() == auth.uid",
+            "$juniorId": {
+                ".read": "auth != null && auth.uid == $juniorId",
+                # Postular o retirarse (borrar): solo el propio junior y mientras el proyecto espere junior.
+                ".write": f"auth != null && auth.uid == $juniorId && {role_of_author('junior')} && {project_is_evaluated}",
+                ".validate": "newData.hasChildren(['juniorName', 'snapshot', 'createdAt'])",
+                "juniorName": {".validate": f"{project_text(1, MAX_NAME)} && newData.val() == {author_name}"},
+                "message": {".validate": project_text(1, MAX_APPLICATION_MESSAGE)},
+                # Copia del perfil al postular: debe coincidir con el perfil guardado.
+                "snapshot": {
+                    ".validate": "newData.hasChildren(['technologies', 'experience', 'github'])",
+                    "experience": {".validate": f"newData.isString() && newData.val() == {junior_profile}/experience').val()"},
+                    "github": {".validate": f"newData.isString() && newData.val() == {junior_profile}/githubURL').val()"},
+                    "technologies": {
+                        ".validate": "newData.hasChildren()",
+                        "$techId": {
+                            ".validate": f"newData.isBoolean() && newData.val() == true"
+                            f" && $techId.matches(/^({bank})$/) && ({in_profile})"
+                        },
+                    },
+                    "$other": {".validate": False},
+                },
+                "createdAt": {".validate": "newData.isNumber() && " + written_once("newData.val() == now")},
+                "$other": {".validate": False},
+            },
+        }
+    }
+
+
 def projects_rules(project_status: list, escrow_status: list, complexity: list,
                    technology_ids: list, ios_ids: list) -> dict:
     reject_others = {".validate": False}
@@ -317,7 +360,7 @@ def projects_rules(project_status: list, escrow_status: list, complexity: list,
     junior_fields = ["juniorId", "juniorName", "takenAt"]
 
     # Una regla por transición del flujo: crear (cliente), aceptar una propuesta (cliente dueño)
-    # y tomar (junior).
+    # y elegir un junior entre los postulantes (senior asignado).
     create = (
         "(!data.exists()"
         f" && {is_client}"
@@ -338,13 +381,14 @@ def projects_rules(project_status: list, escrow_status: list, complexity: list,
         + "".join(f" && !newData.hasChild('{field}')" for field in junior_fields)
         + ")"
     )
-    take = (
+    # El nombre del junior se compara con su postulación en la regla de juniorName.
+    select_junior = (
         "(data.exists()"
         " && data.child('status').val() == 'evaluated'"
-        f" && {is_junior}"
+        " && data.child('mentorId').val() == auth.uid"
+        f" && {is_mentor}"
         " && newData.child('status').val() == 'inProgress'"
-        " && newData.child('juniorId').val() == auth.uid"
-        f" && newData.child('juniorName').val() == {author_name})"
+        f" && {application_of_chosen_junior(0)}.exists())"
     )
 
     def query(field: str, value: str, extra: str = "") -> str:
@@ -375,8 +419,9 @@ def projects_rules(project_status: list, escrow_status: list, complexity: list,
                 f" || (data.child('status').val() == 'open' && {is_mentor})"
                 f" || (data.child('status').val() == 'evaluated' && {is_junior}))"
             ),
-            # Solo tres caminos: el cliente crea, el cliente acepta una propuesta y un junior toma. Nadie borra.
-            ".write": f"auth != null && newData.exists() && ({create} || {accept} || {take})",
+            # Solo tres caminos: el cliente crea, el cliente acepta una propuesta y el senior elige junior.
+            # Nadie borra.
+            ".write": f"auth != null && newData.exists() && ({create} || {accept} || {select_junior})",
             ".validate": (
                 "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description',"
                 " 'referenceBudget', 'status', 'createdAt'])"
@@ -415,9 +460,11 @@ def projects_rules(project_status: list, escrow_status: list, complexity: list,
                 + written_once(f"newData.val() == {accepted_proposal(1)}.child('price').val()")
             },
             "milestones": milestones_rules(complexity, escrow_status),
-            "juniorId": {".validate": f"{uid_text()} && " + written_once("newData.val() == auth.uid")},
+            # Al elegir se copian de la postulación del junior; después no cambian.
+            "juniorId": {".validate": f"{uid_text()} && " + written_once("true")},
             "juniorName": {
-                ".validate": f"{project_text(1, MAX_NAME)} && " + written_once(f"newData.val() == {author_name}")
+                ".validate": f"{project_text(1, MAX_NAME)} && "
+                + written_once(f"newData.val() == {application_of_chosen_junior(1)}.child('juniorName').val()")
             },
             "takenAt": {".validate": "newData.isNumber() && " + written_once("newData.val() == now")},
             "$other": reject_others,
@@ -499,6 +546,7 @@ def build_rules(options: dict, roles: list, project_enums: dict, technologies: t
                 technologies[0], technologies[1]
             ),
             "proposals": proposals_rules(technologies[0], technologies[1], project_enums["MilestoneComplexity"]),
+            "applications": applications_rules(technologies[0]),
         }
     }
 
