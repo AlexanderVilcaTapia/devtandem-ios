@@ -57,10 +57,20 @@ struct TechnologyPicker: View {
                             Button {
                                 add(technology)
                             } label: {
-                                Label(technology.name, systemImage: "plus")
-                                    .font(.subheadline)
+                                // HStack propio en vez de Label + .bordered: dentro de un Form,
+                                // ese estilo no se medía bien en el FlowLayout y ocultaba el nombre.
+                                HStack(spacing: 4) {
+                                    Image(systemName: "plus")
+                                        .accessibilityHidden(true)
+                                    Text(technology.name)
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.6)))
+                                .fixedSize()
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.borderless)
                             .accessibilityLabel("Agregar \(technology.name)")
                         }
                     }
@@ -110,6 +120,7 @@ struct TechnologyPicker: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+            .fixedSize()
         }
         .buttonStyle(.borderless)
         .disabled(isDisabled)
