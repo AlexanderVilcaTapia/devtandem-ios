@@ -13,6 +13,9 @@ struct MentorProjectsView: View {
     @State private var open: ProjectListViewModel
     @State private var mine: ProjectListViewModel
     @State private var selectedProjectID: String?
+    /// Proyecto tal como estaba al abrirlo. Desde ahí el detalle lo sigue en vivo por su cuenta,
+    /// aunque salga de la lista (por ejemplo, al aceptar el cliente otra propuesta).
+    @State private var openedProject: Project?
 
     private let repository: ProjectRepository
     private let accountService: AccountService
@@ -70,6 +73,7 @@ struct MentorProjectsView: View {
                 )
             } else {
                 ProjectTableView(sections: sections) { id in
+                    openedProject = (open.projects + mine.projects).first { $0.id == id }
                     selectedProjectID = id
                 } onRetry: { sectionID in
                     sectionID == Self.openSection ? open.retry() : mine.retry()
@@ -82,7 +86,7 @@ struct MentorProjectsView: View {
         .task(id: open.reloadToken) { await open.load() }
         .task(id: mine.reloadToken) { await mine.load() }
         .navigationDestination(item: $selectedProjectID) { id in
-            if let project = (open.projects + mine.projects).first(where: { $0.id == id }) {
+            if let project = openedProject, project.id == id {
                 MentorProjectDetailScreen(
                     project: project,
                     repository: repository,
@@ -104,15 +108,21 @@ struct MentorProjectsView: View {
 /// Detalle del proyecto para el senior: enviar su propuesta, editarla o retirarla mientras el proyecto
 /// esté abierto; si el cliente la aceptó, queda fija (vinculante) y el senior elige junior entre los postulantes.
 private struct MentorProjectDetailScreen: View {
-    /// Versión en vivo del proyecto (llega de las listas).
-    let project: Project
+    /// El proyecto en vivo: un solo listener que comparten la propuesta, el editor y los postulantes.
+    @State private var liveProject: LiveProjectViewModel
     @State private var viewModel: MentorProposalViewModel
     @State private var applicants: ApplicantsViewModel
 
     init(project: Project, repository: ProjectRepository, accountService: AccountService, mentorName: String) {
-        self.project = project
-        _viewModel = State(initialValue: MentorProposalViewModel(
+        let liveProject = LiveProjectViewModel(
             project: project,
+            repository: repository,
+            viewerRole: .mentor,
+            uid: accountService.currentUserID
+        )
+        _liveProject = State(initialValue: liveProject)
+        _viewModel = State(initialValue: MentorProposalViewModel(
+            liveProject: liveProject,
             repository: repository,
             accountService: accountService,
             mentorName: mentorName
@@ -120,8 +130,10 @@ private struct MentorProjectDetailScreen: View {
         _applicants = State(initialValue: ApplicantsViewModel(project: project, repository: repository))
     }
 
+    private var project: Project { liveProject.project }
+
     var body: some View {
-        ProjectDetailView(project: project, viewerRole: .mentor) {
+        ProjectDetailView(project: project, viewerRole: .mentor, liveProject: liveProject) {
             if viewModel.isAccepted {
                 Section {
                     Label("El cliente aceptó tu propuesta. Es vinculante: ya no se puede editar ni retirar.", systemImage: "checkmark.seal.fill")
@@ -130,10 +142,11 @@ private struct MentorProjectDetailScreen: View {
                 if project.status == .evaluated || applicants.chosenName != nil {
                     ApplicantsSection(viewModel: applicants)
                 }
-            } else if project.status == .open {
+            } else {
                 proposalSections
             }
         }
+        .task(id: liveProject.reloadToken) { await liveProject.load() }
         .task(id: viewModel.reloadToken) { await viewModel.load() }
         .task(id: "\(applicants.reloadToken)-\(project.status.rawValue)") {
             // Solo el senior asignado puede leer las postulaciones, y solo importan mientras elige.
@@ -143,8 +156,10 @@ private struct MentorProjectDetailScreen: View {
             }
         }
         .onChange(of: project) { _, updated in
-            viewModel.project = updated
             applicants.project = updated
+        }
+        .onChange(of: viewModel.canChange) { _, _ in
+            viewModel.stateChanged()
         }
         .sheet(item: $viewModel.editor) { editor in
             ProposalEditorView(viewModel: editor) {
@@ -204,7 +219,11 @@ private struct MentorProjectDetailScreen: View {
                 }
                 .disabled(!viewModel.canChange)
             } footer: {
-                Text("Propón el stack, de 1 a \(ProjectLimits.maximumMilestones) hitos y tu precio. El cliente compara todas las propuestas y elige una.")
+                if let reason = viewModel.lockReason {
+                    Label(reason, systemImage: "lock.fill")
+                } else {
+                    Text("Propón el stack, de 1 a \(ProjectLimits.maximumMilestones) hitos y tu precio. El cliente compara todas las propuestas y elige una.")
+                }
             }
         case .sent(let proposal):
             Section {
@@ -223,7 +242,11 @@ private struct MentorProjectDetailScreen: View {
             } header: {
                 Text("Tu propuesta")
             } footer: {
-                Text("Puedes editarla o retirarla mientras el cliente no elija. Si la acepta, es vinculante.")
+                if let reason = viewModel.lockReason {
+                    Label(reason, systemImage: "lock.fill")
+                } else {
+                    Text("Puedes editarla o retirarla mientras el cliente no elija. Si la acepta, es vinculante.")
+                }
             }
 
             Section {

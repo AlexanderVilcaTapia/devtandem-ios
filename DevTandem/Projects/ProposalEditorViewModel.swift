@@ -24,7 +24,8 @@ final class ProposalEditorViewModel: Identifiable {
     /// Primer campo con error, para mover el foco ahí.
     private(set) var firstInvalidField: ProjectFormField?
 
-    let project: Project
+    /// Proyecto en vivo (el mismo listener del detalle): si deja de estar abierto, el formulario se bloquea.
+    let liveProject: LiveProjectViewModel
     /// Propuesta que se edita (nil si es nueva).
     let existing: Proposal?
 
@@ -34,14 +35,14 @@ final class ProposalEditorViewModel: Identifiable {
     @ObservationIgnored private let onSaved: () -> Void
 
     init(
-        project: Project,
+        liveProject: LiveProjectViewModel,
         existing: Proposal?,
         repository: ProjectRepository,
         accountService: AccountService,
         mentorName: String,
         onSaved: @escaping () -> Void
     ) {
-        self.project = project
+        self.liveProject = liveProject
         self.existing = existing
         self.repository = repository
         self.accountService = accountService
@@ -51,6 +52,14 @@ final class ProposalEditorViewModel: Identifiable {
     }
 
     var isEditing: Bool { existing != nil }
+
+    var project: Project { liveProject.project }
+
+    /// true si ya no se puede enviar: el proyecto dejó de estar abierto o su estado no está confirmado.
+    var isLocked: Bool { !liveProject.canChangeProposal }
+
+    /// Motivo del bloqueo para mostrar arriba del formulario.
+    var lockReason: String? { liveProject.proposalLockReason }
 
     /// Reparto en vivo de los montos ya válidos.
     var breakdown: PriceBreakdown {
@@ -85,6 +94,10 @@ final class ProposalEditorViewModel: Identifiable {
     func save() async {
         guard !isSaving else { return }
         errorMessage = nil
+        guard !isLocked else {
+            errorMessage = lockReason
+            return
+        }
 
         let proposal: ValidatedProposal
         do throws(ProjectFormValidationError) {

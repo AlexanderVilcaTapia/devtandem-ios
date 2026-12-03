@@ -19,7 +19,17 @@ struct ProposalEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let message = viewModel.errorMessage {
+                if let reason = viewModel.lockReason {
+                    Section {
+                        Label(reason, systemImage: "lock.fill")
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } footer: {
+                        Text("Ya no se pueden hacer cambios. Cierra el formulario.")
+                    }
+                }
+
+                if let message = viewModel.errorMessage, message != viewModel.lockReason {
                     Section {
                         Label(message, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
@@ -27,6 +37,7 @@ struct ProposalEditorView: View {
                     }
                 }
 
+                Group {
                 Section {
                     LabeledContent("Proyecto", value: viewModel.project.title)
                     LabeledContent("Presupuesto de referencia") {
@@ -76,12 +87,14 @@ struct ProposalEditorView: View {
                 } footer: {
                     Text("Si el cliente acepta tu propuesta, es vinculante: ya no podrás editarla ni retirarla.")
                 }
+                }
+                .disabled(viewModel.isLocked)
             }
             .navigationTitle(viewModel.isEditing ? "Editar propuesta" : "Nueva propuesta")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", action: onCancel)
+                    Button(viewModel.isLocked ? "Cerrar" : "Cancelar", action: onCancel)
                         .disabled(viewModel.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -92,11 +105,20 @@ struct ProposalEditorView: View {
                         Button(viewModel.isEditing ? "Guardar" : "Enviar") {
                             Task { await save() }
                         }
+                        .disabled(viewModel.isLocked)
                     }
                 }
             }
             .disabled(viewModel.isSaving)
             .interactiveDismissDisabled(viewModel.isSaving)
+            .onChange(of: viewModel.isLocked) { _, isLocked in
+                if isLocked {
+                    focusedField = nil
+                    if let reason = viewModel.lockReason {
+                        AccessibilityNotification.Announcement(reason).post()
+                    }
+                }
+            }
             .onChange(of: viewModel.errorMessage) { _, message in
                 if let message {
                     AccessibilityNotification.Announcement(message).post()
@@ -212,9 +234,15 @@ struct ProposalEditorView: View {
 
 #if DEBUG
 #Preview("Nueva propuesta") {
+    let liveProject = LiveProjectViewModel(
+        project: Project.previewProjects[2],
+        repository: PreviewProjectRepository(projects: Project.previewProjects),
+        viewerRole: .mentor,
+        uid: "uid-vista-previa"
+    )
     ProposalEditorView(
         viewModel: ProposalEditorViewModel(
-            project: Project.previewProjects[2],
+            liveProject: liveProject,
             existing: nil,
             repository: PreviewProjectRepository(),
             accountService: .preview(),
@@ -223,5 +251,6 @@ struct ProposalEditorView: View {
         ),
         onCancel: {}
     )
+    .task { await liveProject.load() }
 }
 #endif

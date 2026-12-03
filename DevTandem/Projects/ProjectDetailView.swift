@@ -13,18 +13,25 @@ struct ProjectDetailView<Actions: View>: View {
     let project: Project
     /// Rol de quien mira: el reparto del precio resalta su parte.
     let viewerRole: UserRole
+    /// Listener en vivo del proyecto: si falló o ya no se puede seguir, se avisa arriba.
+    private let liveProject: LiveProjectViewModel?
     private let actions: Actions
 
     @Environment(\.viewerIdentity) private var viewer
 
-    init(project: Project, viewerRole: UserRole, @ViewBuilder actions: () -> Actions) {
+    init(project: Project, viewerRole: UserRole, liveProject: LiveProjectViewModel? = nil, @ViewBuilder actions: () -> Actions) {
         self.project = project
         self.viewerRole = viewerRole
+        self.liveProject = liveProject
         self.actions = actions()
     }
 
     var body: some View {
         List {
+            if let liveProject {
+                LiveProjectStatusSection(liveProject: liveProject)
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(project.title)

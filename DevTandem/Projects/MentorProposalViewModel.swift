@@ -33,18 +33,20 @@ final class MentorProposalViewModel {
     /// Aviso tras enviar, editar o retirar.
     private(set) var notice: String?
 
-    /// Versión en vivo del proyecto: la vista la actualiza cuando cambia (por ejemplo, al ser aceptada).
-    var project: Project
+    /// Proyecto en vivo (listener del detalle): si el cliente acepta una propuesta, todo se bloquea solo.
+    let liveProject: LiveProjectViewModel
     @ObservationIgnored private let repository: ProjectRepository
     @ObservationIgnored private let accountService: AccountService
     @ObservationIgnored private let mentorName: String
 
-    init(project: Project, repository: ProjectRepository, accountService: AccountService, mentorName: String) {
-        self.project = project
+    init(liveProject: LiveProjectViewModel, repository: ProjectRepository, accountService: AccountService, mentorName: String) {
+        self.liveProject = liveProject
         self.repository = repository
         self.accountService = accountService
         self.mentorName = mentorName
     }
+
+    var project: Project { liveProject.project }
 
     var proposal: Proposal? {
         if case .sent(let proposal) = state { return proposal }
@@ -57,9 +59,21 @@ final class MentorProposalViewModel {
         return project.mentorId == uid
     }
 
-    /// Solo se envía, edita o retira mientras el proyecto recibe propuestas.
+    /// Solo se envía, edita o retira mientras el proyecto recibe propuestas (confirmado en vivo).
     var canChange: Bool {
-        project.status == .open && !isWithdrawing && accountService.currentUserID != nil
+        liveProject.canChangeProposal && !isWithdrawing
+    }
+
+    /// Por qué ya no se puede enviar, editar ni retirar (nil si se puede o si aún se está comprobando).
+    var lockReason: String? {
+        liveProject.proposalLockReason
+    }
+
+    /// El estado cambió: si había una confirmación abierta, se cierra (ya no tiene sentido).
+    func stateChanged() {
+        if !canChange {
+            isConfirmingWithdrawal = false
+        }
     }
 
     /// Escucha la propuesta propia hasta que la tarea se cancele.
@@ -90,7 +104,7 @@ final class MentorProposalViewModel {
         notice = nil
         let wasNew = proposal == nil
         editor = ProposalEditorViewModel(
-            project: project,
+            liveProject: liveProject,
             existing: proposal,
             repository: repository,
             accountService: accountService,
@@ -125,5 +139,22 @@ final class MentorProposalViewModel {
             isWithdrawing = false
             errorMessage = ProjectError.fromProposalWrite(error, isAccepted: isAccepted).errorDescription
         }
+    }
+}
+
+extension LiveProjectViewModel {
+    static let proposalBindingMessage = "Tu propuesta fue aceptada y es vinculante."
+
+    /// true si el senior puede enviar, editar o retirar su propuesta: el proyecto está abierto y confirmado en vivo.
+    var canChangeProposal: Bool {
+        isLive && project.status == .open && uid != nil
+    }
+
+    /// Por qué el senior ya no puede tocar su propuesta. nil si puede o si el estado aún se está comprobando.
+    var proposalLockReason: String? {
+        if project.status != .open {
+            return project.mentorId != nil && project.mentorId == uid ? Self.proposalBindingMessage : Self.closedForMentor
+        }
+        return blockedReason
     }
 }
