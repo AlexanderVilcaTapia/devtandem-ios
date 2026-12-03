@@ -14,8 +14,9 @@ struct ClientDashboardView: View {
     let client: ClientProfile
 
     @State private var list: ProjectListViewModel
+    /// Formulario abierto en la hoja. La hoja se presenta con `sheet(item:)` a partir de este valor:
+    /// con `sheet(isPresented:)` + `if let`, la hoja se armaba antes de ver el ViewModel y quedaba en blanco.
     @State private var newProject: NewProjectViewModel?
-    @State private var isPublishing = false
     @State private var selectedProjectID: String?
     /// Aviso tras publicar un proyecto.
     @State private var publishedNotice: String?
@@ -66,11 +67,9 @@ struct ClientDashboardView: View {
                 }
             }
         }
-        .sheet(isPresented: $isPublishing) {
-            if let newProject {
-                NewProjectView(viewModel: newProject) {
-                    isPublishing = false
-                }
+        .sheet(item: $newProject) { viewModel in
+            NewProjectView(viewModel: viewModel) {
+                newProject = nil
             }
         }
         .task(id: list.reloadToken) { await list.load() }
@@ -93,10 +92,9 @@ struct ClientDashboardView: View {
             clientName: name,
             company: client.company
         ) { _ in
-            isPublishing = false
+            newProject = nil
             publishedNotice = "Proyecto publicado. Un mentor senior lo revisará y definirá el stack."
         }
-        isPublishing = true
     }
 
     // MARK: Empresa

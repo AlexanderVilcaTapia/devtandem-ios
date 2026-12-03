@@ -11,8 +11,9 @@ import Observation
 /// Formulario para que el cliente publique un proyecto con sus hitos.
 /// Valida con `ProjectValidator` y guarda con `ProjectRepository`.
 @MainActor
+/// `Identifiable` (por identidad del objeto) para presentarlo con `sheet(item:)`.
 @Observable
-final class NewProjectViewModel {
+final class NewProjectViewModel: Identifiable {
 
     var form = ProjectForm()
     /// Mensaje de error de cada campo inválido (el primero de ese campo).
