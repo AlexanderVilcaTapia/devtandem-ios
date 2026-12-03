@@ -85,7 +85,12 @@ struct HomeView: View {
                 accountService: viewModel.accountService
             )
         case .junior(let junior):
-            JuniorDashboardView(name: viewModel.profile.name, junior: junior)
+            JuniorDashboardView(
+                name: viewModel.profile.name,
+                junior: junior,
+                repository: viewModel.projectRepository,
+                accountService: viewModel.accountService
+            )
         case .mentor(let mentor):
             MentorDashboardView(
                 name: viewModel.profile.name,
