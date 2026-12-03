@@ -178,6 +178,12 @@ class FormViewController: UIViewController, UITextFieldDelegate, UIGestureRecogn
 
     // MARK: - UITextFieldDelegate
 
+    /// Por defecto todos los campos se editan con el teclado. Una subclase puede devolver `false`
+    /// para abrir su propio selector (por ejemplo, las tecnologías del registro).
+    func textFieldShouldBeginEditing(_ textField: UITextField) -> Bool {
+        true
+    }
+
     func textFieldDidBeginEditing(_ textField: UITextField) {
         activeField = textField
         textField.returnKeyType = nextVisibleField(after: textField) == nil ? .done : .next

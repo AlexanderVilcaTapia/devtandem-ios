@@ -15,6 +15,8 @@ struct TechnologyPicker: View {
     /// Ids elegidos, en el orden del banco.
     @Binding var selection: [String]
     var maximum: Int = ProjectLimits.maximumTechnologies
+    /// El stack de un proyecto exige al menos una tecnología de iOS; el perfil, no.
+    var requiresIOS = true
     var isDisabled = false
 
     @State private var query = ""
@@ -90,7 +92,7 @@ struct TechnologyPicker: View {
                 }
             }
 
-            Text("\(selection.count) de \(maximum) · al menos una de iOS")
+            Text(requiresIOS ? "\(selection.count) de \(maximum) · al menos una de iOS" : "\(selection.count) de \(maximum)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
