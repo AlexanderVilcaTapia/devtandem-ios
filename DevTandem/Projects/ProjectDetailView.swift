@@ -7,8 +7,8 @@
 
 import SwiftUI
 
-/// Detalle de un proyecto: datos, stack, equipo e hitos con su pago en custodia.
-/// Cada rol agrega sus acciones al final (asignarse, tomar el proyecto o ninguna).
+/// Detalle de un proyecto: datos, presupuesto, stack, equipo e hitos con su pago en custodia.
+/// Cada rol agrega sus acciones al final (proponer, comparar propuestas, postular o elegir junior).
 struct ProjectDetailView<Actions: View>: View {
     let project: Project
     private let actions: Actions
@@ -38,10 +38,14 @@ struct ProjectDetailView<Actions: View>: View {
             Section("Qué necesita el cliente") {
                 Text(project.description)
                     .fixedSize(horizontal: false, vertical: true)
+                LabeledContent("Presupuesto de referencia") {
+                    Text(Money.soles(project.referenceBudget))
+                        .monospacedDigit()
+                }
             }
 
             if !project.techStack.isEmpty {
-                Section("Stack definido por el mentor") {
+                Section("Stack de la propuesta aceptada") {
                     TagCloud(tags: TechnologyBank.displayNames(project.techStack), tint: UserRole.mentor.tint)
                         .padding(.vertical, 4)
                 }
@@ -49,23 +53,26 @@ struct ProjectDetailView<Actions: View>: View {
 
             Section("Equipo") {
                 teamRow("Cliente", name: project.clientName, uid: project.clientId, role: .client)
-                teamRow("Mentor", name: project.mentorName, uid: project.mentorId, role: .mentor)
+                teamRow("Senior", name: project.mentorName, uid: project.mentorId, role: .mentor)
                 teamRow("Junior", name: project.juniorName, uid: project.juniorId, role: .junior)
             }
 
-            Section {
-                ForEach(Array(project.milestones.enumerated()), id: \.offset) { index, milestone in
-                    MilestoneDetailRow(number: index + 1, milestone: milestone)
+            if let price = project.price {
+                Section {
+                    ForEach(Array(project.milestones.enumerated()), id: \.offset) { index, milestone in
+                        MilestoneDetailRow(number: index + 1, milestone: milestone)
+                    }
+                    LabeledContent("Precio total") {
+                        Text(Money.soles(price))
+                            .font(.headline)
+                            .monospacedDigit()
+                    }
+                    LabeledContent("Duración estimada", value: DayCount.text(project.totalDays))
+                } header: {
+                    Text("Hitos")
+                } footer: {
+                    Text("Cada monto queda en custodia hasta que se aprueba el hito. Los pagos de DevTándem son simulados.")
                 }
-                LabeledContent("Total") {
-                    Text(Money.soles(project.totalAmount))
-                        .font(.headline)
-                        .monospacedDigit()
-                }
-            } header: {
-                Text("Hitos")
-            } footer: {
-                Text("Cada monto queda en custodia hasta que se aprueba el hito. Los pagos de DevTándem son simulados.")
             }
 
             actions
@@ -98,7 +105,7 @@ extension ProjectDetailView {
     }
 }
 
-/// Fila de un hito con su monto y el estado del pago.
+/// Fila de un hito con su monto, días, complejidad y el estado del pago.
 private struct MilestoneDetailRow: View {
     let number: Int
     let milestone: Milestone
@@ -112,14 +119,12 @@ private struct MilestoneDetailRow: View {
                 Text(Money.soles(milestone.amount))
                     .monospacedDigit()
             }
-            if !milestone.description.isEmpty {
-                Text(milestone.description)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Label(milestone.status.title, systemImage: milestone.status.symbolName)
+            Text("\(DayCount.text(milestone.estimatedDays)) · Complejidad \(milestone.complexity.title.lowercased())")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Label(milestone.escrowStatus.title, systemImage: milestone.escrowStatus.symbolName)
                 .font(.caption)
-                .foregroundStyle(milestone.status == .released ? Color.brandGreen : .orange)
+                .foregroundStyle(milestone.escrowStatus == .released ? Color.brandGreen : .orange)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -134,8 +139,7 @@ struct ProjectStatusBadge: View {
         switch status {
         case .open: return .orange
         case .evaluated: return .indigo
-        case .inProgress: return .blue
-        case .completed: return .brandGreen
+        case .inProgress: return .brandGreen
         }
     }
 

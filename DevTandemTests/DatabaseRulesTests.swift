@@ -123,14 +123,37 @@ struct DatabaseRulesTests {
         return try #require(node[key] as? String)
     }
 
-    @Test("Los estados de proyecto y de custodia coinciden con los enums")
+    /// Nodo de una ruta dentro de `/proposals/$projectId/$mentorId`.
+    private func proposalNode(at path: [String]) throws -> [String: Any] {
+        let data = try Data(contentsOf: Self.rulesURL)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rules = try #require(json["rules"] as? [String: Any])
+        let proposals = try #require(rules["proposals"] as? [String: Any], "No existe la regla /proposals")
+        var node = try #require((proposals["$projectId"] as? [String: Any])?["$mentorId"] as? [String: Any])
+        for component in path {
+            node = try #require(node[component] as? [String: Any], "No existe la regla proposals/\(path.joined(separator: "/"))")
+        }
+        return node
+    }
+
+    /// Texto de una regla (`.validate` por defecto) en una ruta dentro de `/proposals/$projectId/$mentorId`.
+    private func proposalRule(at path: [String], key: String = ".validate") throws -> String {
+        try #require(try proposalNode(at: path)[key] as? String)
+    }
+
+    private static let milestoneKeys = (1...ProjectLimits.maximumMilestones).map { "m\($0)" }
+
+    @Test("Los estados de proyecto, de custodia y de complejidad coinciden con los enums")
     func projectEnumsMatchRules() throws {
         let projectStatus = try projectRule(at: ["status"])
         #expect(projectStatus.contains("/^(" + ProjectStatus.allCases.map(\.rawValue).joined(separator: "|") + ")$/"))
-        for key in (1...ProjectLimits.maximumMilestones).map({ "m\($0)" }) {
-            let escrow = try projectRule(at: ["milestones", key, "status"])
+        let complexity = "/^(" + MilestoneComplexity.allCases.map(\.rawValue).joined(separator: "|") + ")$/"
+        for key in Self.milestoneKeys {
+            let escrow = try projectRule(at: ["milestones", key, "escrowStatus"])
             #expect(escrow.contains("/^(" + EscrowStatus.allCases.map(\.rawValue).joined(separator: "|") + ")$/"))
-            #expect(escrow.contains("newData.val() == '\(EscrowStatus.funded.rawValue)'"), "Al crear, el hito \(key) debe empezar en custodia")
+            #expect(escrow.contains("newData.val() == '\(EscrowStatus.funded.rawValue)'"), "Al aceptar, el hito \(key) debe empezar en custodia")
+            #expect(try projectRule(at: ["milestones", key, "complexity"]).contains(complexity))
+            #expect(try proposalRule(at: ["milestones", key, "complexity"]).contains(complexity))
         }
     }
 
@@ -168,64 +191,109 @@ struct DatabaseRulesTests {
         ])
     }
 
-    @Test("Los límites de proyecto e hitos son los mismos que valida la app")
+    @Test("Los límites de proyectos y propuestas son los mismos que valida la app")
     func projectLimitsMatchValidator() throws {
         #expect(try projectRule(at: ["title"]).contains("length <= \(ProjectLimits.maximumTitleLength)"))
         #expect(try projectRule(at: ["description"]).contains("length <= \(ProjectLimits.maximumDescriptionLength)"))
         #expect(try projectRule(at: ["clientName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
         #expect(try projectRule(at: ["mentorName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
+        #expect(try projectRule(at: ["company"]).contains("length <= \(FieldValidators.maximumCompanyLength)"))
+        let budget = try projectRule(at: ["referenceBudget"])
+        #expect(budget.contains(">= \(ProjectLimits.minimumReferenceBudget)") && budget.contains("<= \(ProjectLimits.maximumReferenceBudget)"))
+        #expect(budget.contains("% 1 == 0"), "El presupuesto debe ser un entero")
+        #expect(try proposalRule(at: ["message"]).contains("length <= \(ProjectLimits.maximumProposalMessageLength)"))
+        #expect(try proposalRule(at: ["mentorName"]).contains("length <= \(FieldValidators.maximumNameLength)"))
 
-        // Stack: solo ids del banco, contados con el ternario, de 1 al máximo y con al menos uno iOS.
-        let techStack = try #require(try projectsNode()["$projectId"] as? [String: Any])["techStack"] as? [String: Any]
-        let stackKeys = Set(try #require(techStack).keys.filter { !$0.hasPrefix("$") && !$0.hasPrefix(".") })
+        // Stack de la propuesta: solo ids del banco, contados con el ternario, de 1 al máximo y con al menos uno iOS.
+        let techStack = try proposalNode(at: ["techStack"])
+        let stackKeys = Set(techStack.keys.filter { !$0.hasPrefix("$") && !$0.hasPrefix(".") })
         #expect(stackKeys == Set(TechnologyBank.all.map(\.id)), "La regla del stack debe tener exactamente los ids del banco")
-        #expect(techStack?["$other"] != nil)
-        let stackRule = try projectRule(at: ["techStack"])
+        #expect(techStack["$other"] != nil)
+        let stackRule = try proposalRule(at: ["techStack"])
         #expect(stackRule.contains(") >= 1 && ("))
         #expect(stackRule.contains(") <= \(ProjectLimits.maximumTechnologies)"))
         for id in TechnologyBank.iosIDs {
             #expect(stackRule.contains("newData.hasChild('\(id)') ||") || stackRule.contains("newData.hasChild('\(id)'))"),
                     "Falta la tecnología iOS \(id) en la exigencia iOS")
         }
-        #expect(try projectRule(at: ["techStack", "swift"]).contains("newData.val() == true"))
-        #expect(try projectRule(at: ["company"]).contains("length <= \(FieldValidators.maximumCompanyLength)"))
+        #expect(try proposalRule(at: ["techStack", "swift"]).contains("newData.val() == true"))
 
-        let amount = try projectRule(at: ["milestones", "m1", "amount"])
-        #expect(amount.contains(">= \(ProjectLimits.minimumAmount)"))
-        #expect(amount.contains("<= \(ProjectLimits.maximumAmount)"))
-        #expect(amount.contains("% 1 == 0"), "El monto debe ser un entero")
-        #expect(try projectRule(at: ["milestones", "m1", "title"]).contains("length <= \(ProjectLimits.maximumMilestoneTitleLength)"))
-        #expect(try projectRule(at: ["milestones", "m1", "description"]).contains("length <= \(ProjectLimits.maximumMilestoneDescriptionLength)"))
+        // En el proyecto, el stack es exactamente el de la propuesta aceptada, id por id.
+        let projectStack = try projectRule(at: ["techStack"])
+        for id in TechnologyBank.all.map(\.id) {
+            #expect(projectStack.contains("newData.hasChild('\(id)') == root.child('proposals/"), "Falta comparar \(id) con la propuesta")
+        }
+
+        for rule in [try projectRule(at: ["milestones", "m1", "amount"]), try proposalRule(at: ["milestones", "m1", "amount"])] {
+            #expect(rule.contains(">= \(ProjectLimits.minimumAmount)"))
+            #expect(rule.contains("<= \(ProjectLimits.maximumAmount)"))
+            #expect(rule.contains("% 1 == 0"), "El monto debe ser un entero")
+        }
+        for rule in [try projectRule(at: ["milestones", "m1", "estimatedDays"]), try proposalRule(at: ["milestones", "m1", "estimatedDays"])] {
+            #expect(rule.contains(">= \(ProjectLimits.minimumEstimatedDays)"))
+            #expect(rule.contains("<= \(ProjectLimits.maximumEstimatedDays)"))
+        }
+        #expect(try proposalRule(at: ["milestones", "m1", "title"]).contains("length <= \(ProjectLimits.maximumMilestoneTitleLength)"))
+
+        // Precio y días totales: la suma de los hitos (m1 obligatorio, el resto con ternario).
+        let price = try proposalRule(at: ["price"])
+        let days = try proposalRule(at: ["totalDays"])
+        for key in Self.milestoneKeys.dropFirst() {
+            #expect(price.contains("(newData.parent().child('milestones/\(key)/amount').exists() ?"))
+            #expect(days.contains("(newData.parent().child('milestones/\(key)/estimatedDays').exists() ?"))
+        }
     }
 
     @Test("Los hitos son m1…m5, sin huecos y sin claves extra")
     func milestoneKeysInRules() throws {
         let milestones = try #require(try projectsNode()["$projectId"] as? [String: Any])["milestones"] as? [String: Any]
-        let keys = try #require(milestones).keys.filter { $0.hasPrefix("m") }
-        #expect(Set(keys) == Set((1...ProjectLimits.maximumMilestones).map { "m\($0)" }))
-        #expect(milestones?["$other"] != nil)
+        let proposalMilestones = try proposalNode(at: ["milestones"])
+        for node in [try #require(milestones), proposalMilestones] {
+            #expect(Set(node.keys.filter { $0.hasPrefix("m") }) == Set(Self.milestoneKeys))
+            #expect(node["$other"] != nil)
+        }
         for number in 2...ProjectLimits.maximumMilestones {
             #expect(try projectRule(at: ["milestones", "m\(number)"]).contains("newData.parent().hasChild('m\(number - 1)')"))
+            #expect(try proposalRule(at: ["milestones", "m\(number)"]).contains("newData.parent().hasChild('m\(number - 1)')"))
+        }
+        // Al aceptar, cada campo de cada hito se copia de la propuesta.
+        for key in Self.milestoneKeys {
+            for field in ["title", "complexity", "estimatedDays", "amount"] {
+                #expect(try projectRule(at: ["milestones", key, field]).contains(".child('milestones/\(key)/\(field)').val()"),
+                        "El campo \(field) de \(key) debe compararse con la propuesta")
+            }
         }
     }
 
-    @Test("Crear lo hace el cliente dueño; evaluar, un mentor; tomar, un junior; nadie borra")
+    @Test("Crear lo hace el cliente; aceptar, el cliente dueño con una propuesta existente; tomar, un junior; nadie borra")
     func projectWriteRule() throws {
         let write = try projectRule(at: [], key: ".write")
         #expect(write.contains("newData.exists()"))
         #expect(write.contains("'/role').val() == 'client' && newData.child('clientId').val() == auth.uid"))
-        #expect(write.contains("data.child('status').val() == 'open' && root.child('users/' + auth.uid + '/role').val() == 'mentor'"
-                               + " && newData.child('status').val() == 'evaluated' && newData.child('mentorId').val() == auth.uid"))
+        #expect(write.contains("!newData.hasChild('milestones')") && write.contains("!newData.hasChild('price')"),
+                "Al crear, el proyecto no tiene hitos ni precio")
+        #expect(write.contains("data.child('status').val() == 'open' && data.child('clientId').val() == auth.uid"
+                               + " && root.child('users/' + auth.uid + '/role').val() == 'client'"
+                               + " && newData.child('status').val() == 'evaluated'"
+                               + " && root.child('proposals/' + $projectId + '/' + newData.child('mentorId').val()).exists()"))
         #expect(write.contains("data.child('status').val() == 'evaluated' && root.child('users/' + auth.uid + '/role').val() == 'junior'"
                                + " && newData.child('status').val() == 'inProgress' && newData.child('juniorId').val() == auth.uid"))
 
         let status = try projectRule(at: ["status"])
         #expect(status.contains("(data.val() == 'open' && newData.val() == 'evaluated')"))
         #expect(status.contains("(data.val() == 'evaluated' && newData.val() == 'inProgress')"))
+
+        // Propuestas: solo el propio senior y mientras el proyecto esté abierto (también para retirarla).
+        let proposalWrite = try proposalRule(at: [], key: ".write")
+        #expect(proposalWrite.contains("auth.uid == $mentorId"))
+        #expect(proposalWrite.contains("'/role').val() == 'mentor'"))
+        #expect(proposalWrite.contains("root.child('projects/' + $projectId + '/status').val() == 'open'"))
+        #expect(!proposalWrite.contains("newData.exists()"), "El senior puede retirar (borrar) su propuesta")
     }
 
     @Test("Los datos del proyecto no cambian después de escribirlos", arguments: [
-        "clientId", "clientName", "company", "title", "description", "mentorId", "mentorName", "juniorId", "juniorName"
+        "clientId", "clientName", "company", "title", "description", "referenceBudget",
+        "mentorId", "mentorName", "price", "juniorId", "juniorName"
     ])
     func immutableProjectFields(field: String) throws {
         #expect(try projectRule(at: [field]).contains("newData.val() == data.val()"))

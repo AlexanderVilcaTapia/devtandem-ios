@@ -102,13 +102,18 @@ final class PreviewProjectRepository: ProjectRepository {
         }
     }
 
-    func evaluate(projectId: String, mentorId: String, mentorName: String, techStack: [String]) async throws(RemoteDataError) {}
-
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {}
 }
 
 extension Project {
-    /// Proyectos ficticios para los #Preview.
+    /// Hitos ficticios de una propuesta aceptada, para los #Preview.
+    static let previewPlans: [MilestonePlan] = [
+        MilestonePlan(title: "Catálogo de productos", complexity: .medium, estimatedDays: 10, amount: 600),
+        MilestonePlan(title: "Carrito y pedidos", complexity: .high, estimatedDays: 14, amount: 900),
+        MilestonePlan(title: "Panel de administración", complexity: .low, estimatedDays: 7, amount: 700)
+    ]
+
+    /// Proyectos ficticios para los #Preview: uno en curso, uno con senior asignado y uno abierto.
     static let previewProjects: [Project] = [
         Project(id: "vista-1", record: ProjectRecord(
             clientId: "uid-vista-previa",
@@ -116,32 +121,45 @@ extension Project {
             company: "Panadería Santa Rosita",
             title: "Tienda en línea de panes y postres",
             description: "Catálogo con fotos, carrito y pedidos para recoger en tienda.",
+            referenceBudget: 2_500,
             status: .inProgress,
             createdAt: Date(timeIntervalSince1970: 1_790_000_000),
             mentorId: "uid-mentor",
             mentorName: "Carmen Rojas",
             techStack: ["swift", "swiftui", "firebase"],
+            price: 2_200,
+            milestones: previewPlans.map { Milestone(plan: $0) },
             juniorId: "uid-junior",
             juniorName: "Diego Mamani",
-            takenAt: Date(timeIntervalSince1970: 1_790_100_000),
-            milestones: [
-                Milestone(title: "Catálogo de productos", description: "", amount: 600, status: .released),
-                Milestone(title: "Carrito y pedidos", description: "Con resumen del pedido.", amount: 900, status: .inReview),
-                Milestone(title: "Panel de administración", description: "", amount: 700, status: .funded)
-            ]
+            takenAt: Date(timeIntervalSince1970: 1_790_100_000)
         )),
         Project(id: "vista-2", record: ProjectRecord(
             clientId: "uid-vista-previa",
             clientName: "Rosa Quispe Huamán",
             company: "Panadería Santa Rosita",
+            title: "App de fidelización con puntos",
+            description: "Los clientes juntan puntos por compra y los canjean por postres.",
+            referenceBudget: 1_800,
+            status: .evaluated,
+            createdAt: Date(timeIntervalSince1970: 1_790_150_000),
+            mentorId: "uid-mentor",
+            mentorName: "Carmen Rojas",
+            techStack: ["swift", "swiftui", "firebase"],
+            price: 1_500,
+            milestones: [
+                Milestone(plan: MilestonePlan(title: "Registro y puntos", complexity: .medium, estimatedDays: 8, amount: 800)),
+                Milestone(plan: MilestonePlan(title: "Canje de premios", complexity: .low, estimatedDays: 6, amount: 700))
+            ]
+        )),
+        Project(id: "vista-3", record: ProjectRecord(
+            clientId: "uid-vista-previa",
+            clientName: "Rosa Quispe Huamán",
+            company: "Panadería Santa Rosita",
             title: "Página de reservas para cumpleaños",
             description: "Formulario de reservas con confirmación por correo.",
+            referenceBudget: 800,
             status: .open,
-            createdAt: Date(timeIntervalSince1970: 1_790_200_000),
-            milestones: [
-                Milestone(title: "Diseño y maqueta", description: "", amount: 350, status: .funded),
-                Milestone(title: "Formulario de reservas", description: "", amount: 450, status: .funded)
-            ]
+            createdAt: Date(timeIntervalSince1970: 1_790_200_000)
         ))
     ]
 }

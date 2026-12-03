@@ -36,16 +36,25 @@ JPEG_BASE64_PREFIX = "/9j/"
 # Después de crear el perfil, el valor no cambia (correo, rol, createdAt y código de invitación).
 UNCHANGED_AFTER_CREATE = "(!data.exists() || newData.val() == data.val())"
 
-# Proyectos (deben coincidir con ProjectLimits y ProjectQueries).
+# Proyectos, propuestas y postulaciones (deben coincidir con ProjectLimits y ProjectQueries).
 MAX_PROJECT_TITLE = 80
 MAX_PROJECT_DESCRIPTION = 1000
+MIN_REFERENCE_BUDGET = 50
+MAX_REFERENCE_BUDGET = 100000
 MAX_MILESTONES = 5
 MAX_MILESTONE_TITLE = 80
-MAX_MILESTONE_DESCRIPTION = 500
 MIN_AMOUNT = 50
 MAX_AMOUNT = 20000
+MIN_DAYS = 1
+MAX_DAYS = 365
+MAX_PROPOSAL_MESSAGE = 1000
+MAX_APPLICATION_MESSAGE = 500
 MAX_QUERY_RESULTS = 50
 MAX_TECH_STACK = 8
+# Uid de Firebase Authentication: sin '/', para que no se pueda usar para navegar a otra ruta.
+# Sin cuantificadores {n,m}, como el resto de las regex de estas reglas.
+UID_PATTERN = r"/^[A-Za-z0-9_-]+$/"
+MAX_UID = 128
 # Formato de un id del banco: sin '.' ni '#', que Realtime Database prohíbe en las claves.
 TECH_ID_PATTERN = r"[a-z0-9+_-]{1,30}"
 
@@ -145,72 +154,189 @@ PROJECT_EXISTED = "root.child('projects/' + $projectId).exists()"
 
 
 def immutable(expression: str) -> str:
-    """Al crear vale lo que diga `expression`; después, el valor no puede cambiar."""
+    """Al crear el proyecto vale lo que diga `expression`; después, el valor no puede cambiar."""
     return f"{expression} && (!{PROJECT_EXISTED} || newData.val() == data.val())"
 
 
-def same_children(names: list) -> str:
-    """Después de crear, no se agregan ni quitan hijos (.validate no corre al borrar una hoja)."""
-    checks = " && ".join(f"newData.hasChild('{name}') == data.hasChild('{name}')" for name in names)
-    return f"(!{PROJECT_EXISTED} || ({checks}))"
+def written_once(expression: str) -> str:
+    """Se escribe una sola vez con `expression` y después no cambia."""
+    return f"((!data.exists() && {expression}) || (data.exists() && newData.val() == data.val()))"
 
 
 def project_text(minimum: int, maximum: int) -> str:
     return f"newData.isString() && newData.val().length >= {minimum} && newData.val().length <= {maximum}"
 
 
-def tech_stack_rules(technology_ids: list, ios_ids: list) -> dict:
+def whole_number(minimum: int, maximum: int) -> str:
+    """Número entero dentro del rango (los montos y los días no llevan decimales)."""
+    return f"newData.isNumber() && newData.val() % 1 == 0 && newData.val() >= {minimum} && newData.val() <= {maximum}"
+
+
+def uid_text() -> str:
+    return f"newData.isString() && newData.val().length <= {MAX_UID} && newData.val().matches({UID_PATTERN})"
+
+
+def parents(count: int) -> str:
+    return "newData" + ".parent()" * count
+
+
+def accepted_proposal(levels: int) -> str:
+    """Propuesta aceptada, desde una regla que está `levels` niveles debajo de /projects/$projectId."""
+    return f"root.child('proposals/' + $projectId + '/' + {parents(levels)}.child('mentorId').val())"
+
+
+def application_of_chosen_junior(levels: int) -> str:
+    """Postulación del junior elegido, desde una regla que está `levels` niveles debajo del proyecto."""
+    return f"root.child('applications/' + $projectId + '/' + {parents(levels)}.child('juniorId').val())"
+
+
+def tech_stack_rules(technology_ids: list, ios_ids: list, accepted_from: str = None) -> dict:
     """Stack `{techId: true}`: solo ids del banco, de 1 a MAX_TECH_STACK, con al menos uno iOS.
 
     Las reglas no tienen una función para contar hijos: se cuenta con el operador ternario
-    sobre cada id del banco.
+    sobre cada id del banco. En una propuesta el stack se puede editar; en el proyecto
+    (`accepted_from` es la propuesta aceptada) se copia de la propuesta y ya no cambia.
     """
-    count = " + ".join(f"(newData.hasChild('{identifier}') ? 1 : 0)" for identifier in technology_ids)
-    has_ios = " || ".join(f"newData.hasChild('{identifier}')" for identifier in ios_ids)
-    unchanged = " && ".join(
-        f"newData.hasChild('{identifier}') == data.hasChild('{identifier}')" for identifier in technology_ids
-    )
-    rules = {
-        ".validate": (
-            f"({count}) >= 1 && ({count}) <= {MAX_TECH_STACK}"
-            f" && ({has_ios})"
-            # Una vez definido, el stack no cambia (.validate no corre al borrar una hoja).
-            f" && (!data.exists() || ({unchanged}))"
-        ),
-        "$other": {".validate": False},
-    }
+    if accepted_from:
+        same_as_proposal = " && ".join(
+            f"newData.hasChild('{identifier}') == {accepted_from}.child('techStack/{identifier}').exists()"
+            for identifier in technology_ids
+        )
+        unchanged = " && ".join(
+            f"newData.hasChild('{identifier}') == data.hasChild('{identifier}')" for identifier in technology_ids
+        )
+        # Al aceptar, exactamente los ids de la propuesta (que ya cumplió el conteo y la exigencia iOS);
+        # después no cambia (.validate no corre al borrar una hoja).
+        validate = f"(!data.exists() && {same_as_proposal}) || (data.exists() && {unchanged})"
+    else:
+        count = " + ".join(f"(newData.hasChild('{identifier}') ? 1 : 0)" for identifier in technology_ids)
+        has_ios = " || ".join(f"newData.hasChild('{identifier}')" for identifier in ios_ids)
+        validate = f"({count}) >= 1 && ({count}) <= {MAX_TECH_STACK} && ({has_ios})"
+    rules = {".validate": validate, "$other": {".validate": False}}
     for identifier in technology_ids:
         rules[identifier] = {".validate": "newData.isBoolean() && newData.val() == true"}
     return rules
 
 
-def projects_rules(project_status: list, escrow_status: list, technology_ids: list, ios_ids: list) -> dict:
+MILESTONE_FIELDS = ["title", "complexity", "estimatedDays", "amount"]
+
+
+def milestone_field_rules(complexity: list) -> dict:
+    return {
+        "title": project_text(1, MAX_MILESTONE_TITLE),
+        "complexity": one_of(complexity),
+        "estimatedDays": whole_number(MIN_DAYS, MAX_DAYS),
+        "amount": whole_number(MIN_AMOUNT, MAX_AMOUNT),
+    }
+
+
+def milestones_rules(complexity: list, escrow_status: list = None) -> dict:
+    """Hitos m1…m5 sin huecos. Con `escrow_status` son los del proyecto: copia de la propuesta
+    aceptada (campo por campo), con el pago en custodia, y ya no cambian."""
+    keys = [f"m{number}" for number in range(1, MAX_MILESTONES + 1)]
+    in_project = escrow_status is not None
+    validate = "newData.hasChild('m1')"
+    if in_project:
+        proposal = accepted_proposal(1)
+        same_keys = " && ".join(
+            f"newData.hasChild('{key}') == {proposal}.child('milestones/{key}').exists()" for key in keys
+        )
+        unchanged = " && ".join(f"newData.hasChild('{key}') == data.hasChild('{key}')" for key in keys)
+        validate += f" && ((!data.exists() && {same_keys}) || (data.exists() && {unchanged}))"
+    rules = {".validate": validate, "$other": {".validate": False}}
+
+    fields = milestone_field_rules(complexity)
+    for number, key in enumerate(keys, start=1):
+        required = MILESTONE_FIELDS + (["escrowStatus"] if in_project else [])
+        contiguous = "" if number == 1 else f" && newData.parent().hasChild('m{number - 1}')"
+        milestone = {
+            ".validate": "newData.hasChildren([" + ", ".join(f"'{name}'" for name in required) + "])" + contiguous,
+            "$other": {".validate": False},
+        }
+        for name, expression in fields.items():
+            if in_project:
+                copied = f"newData.val() == {accepted_proposal(3)}.child('milestones/{key}/{name}').val()"
+                expression = f"{expression} && {written_once(copied)}"
+            milestone[name] = {".validate": expression}
+        if in_project:
+            # Al aceptar, todo hito empieza en custodia. Los cambios de estado llegarán con la entrega de hitos.
+            milestone["escrowStatus"] = {
+                ".validate": one_of(escrow_status) + " && " + written_once("newData.val() == 'funded'")
+            }
+        rules[key] = milestone
+    return rules
+
+
+def sum_of_milestones(field: str) -> str:
+    """Suma de un campo de los hitos de la propuesta, desde un hijo de la propuesta (m1 es obligatorio)."""
+    terms = [f"newData.parent().child('milestones/m1/{field}').val()"]
+    for number in range(2, MAX_MILESTONES + 1):
+        path = f"newData.parent().child('milestones/m{number}/{field}')"
+        terms.append(f"({path}.exists() ? {path}.val() : 0)")
+    return " + ".join(terms)
+
+
+def proposals_rules(technology_ids: list, ios_ids: list, complexity: list) -> dict:
+    """/proposals/$projectId/$mentorId: una propuesta por senior y proyecto, editable mientras esté abierto."""
+    author_name = "root.child('users/' + auth.uid + '/name').val()"
+    project_is_open = "root.child('projects/' + $projectId + '/status').val() == 'open'"
+    return {
+        "$projectId": {
+            # El cliente dueño del proyecto lee todas las propuestas (sin consultas: lee el nodo completo).
+            ".read": "auth != null && root.child('projects/' + $projectId + '/clientId').val() == auth.uid",
+            "$mentorId": {
+                ".read": "auth != null && auth.uid == $mentorId",
+                # Enviar, editar o retirar (borrar): solo el propio senior y mientras el proyecto siga abierto.
+                # Cuando el cliente acepta, el proyecto deja de estar abierto y la propuesta queda fija.
+                ".write": f"auth != null && auth.uid == $mentorId && {role_of_author('mentor')} && {project_is_open}",
+                ".validate": "newData.hasChildren(['mentorName', 'message', 'techStack', 'milestones',"
+                " 'price', 'totalDays', 'createdAt', 'updatedAt'])",
+                "mentorName": {".validate": f"{project_text(1, MAX_NAME)} && newData.val() == {author_name}"},
+                "message": {".validate": project_text(1, MAX_PROPOSAL_MESSAGE)},
+                "techStack": tech_stack_rules(technology_ids, ios_ids),
+                "milestones": milestones_rules(complexity),
+                # El precio y los días totales no se escriben libremente: son la suma de los hitos.
+                "price": {".validate": f"newData.isNumber() && newData.val() == {sum_of_milestones('amount')}"},
+                "totalDays": {".validate": f"newData.isNumber() && newData.val() == {sum_of_milestones('estimatedDays')}"},
+                "createdAt": {".validate": "newData.isNumber() && " + written_once("newData.val() == now")},
+                "updatedAt": {".validate": "newData.isNumber() && newData.val() == now"},
+                "$other": {".validate": False},
+            },
+        }
+    }
+
+
+def projects_rules(project_status: list, escrow_status: list, complexity: list,
+                   technology_ids: list, ios_ids: list) -> dict:
     reject_others = {".validate": False}
     is_client = role_of_author("client")
     is_mentor = role_of_author("mentor")
     is_junior = role_of_author("junior")
     author_name = "root.child('users/' + auth.uid + '/name').val()"
+    proposal_fields = ["mentorId", "mentorName", "techStack", "price", "milestones"]
+    junior_fields = ["juniorId", "juniorName", "takenAt"]
 
-    # Una regla por transición del flujo: crear (cliente), evaluar (mentor) y tomar (junior).
+    # Una regla por transición del flujo: crear (cliente), aceptar una propuesta (cliente dueño)
+    # y tomar (junior).
     create = (
         "(!data.exists()"
         f" && {is_client}"
         " && newData.child('clientId').val() == auth.uid"
         " && newData.child('status').val() == 'open'"
-        " && !newData.hasChild('mentorId') && !newData.hasChild('mentorName') && !newData.hasChild('techStack')"
-        " && !newData.hasChild('juniorId') && !newData.hasChild('juniorName') && !newData.hasChild('takenAt')"
-        f" && newData.child('clientName').val() == {author_name}"
+        + "".join(f" && !newData.hasChild('{field}')" for field in proposal_fields + junior_fields)
+        + f" && newData.child('clientName').val() == {author_name}"
         " && newData.child('company').val() == root.child('users/' + auth.uid + '/client/company').val())"
     )
-    evaluate = (
+    # Los datos copiados (senior, stack, precio e hitos) se comparan con la propuesta en la regla de cada campo.
+    accept = (
         "(data.exists()"
         " && data.child('status').val() == 'open'"
-        f" && {is_mentor}"
+        " && data.child('clientId').val() == auth.uid"
+        f" && {is_client}"
         " && newData.child('status').val() == 'evaluated'"
-        " && newData.child('mentorId').val() == auth.uid"
-        f" && newData.child('mentorName').val() == {author_name}"
-        " && newData.hasChild('techStack')"
-        " && !newData.hasChild('juniorId'))"
+        f" && {accepted_proposal(0)}.exists()"
+        + "".join(f" && !newData.hasChild('{field}')" for field in junior_fields)
+        + ")"
     )
     take = (
         "(data.exists()"
@@ -220,37 +346,6 @@ def projects_rules(project_status: list, escrow_status: list, technology_ids: li
         " && newData.child('juniorId').val() == auth.uid"
         f" && newData.child('juniorName').val() == {author_name})"
     )
-
-    milestone_keys = [f"m{number}" for number in range(1, MAX_MILESTONES + 1)]
-
-    milestone_rules = {
-        ".validate": "newData.hasChildren(['m1']) && " + same_children(milestone_keys),
-        "$other": reject_others,
-    }
-    for number, key in enumerate(milestone_keys, start=1):
-        contiguous = "" if number == 1 else f" && newData.parent().hasChild('m{number - 1}')"
-        milestone_rules[key] = {
-            ".validate": "newData.hasChildren(['title', 'description', 'amount', 'status'])" + contiguous,
-            "title": {".validate": immutable(project_text(1, MAX_MILESTONE_TITLE))},
-            "description": {".validate": immutable(project_text(0, MAX_MILESTONE_DESCRIPTION))},
-            "amount": {
-                ".validate": immutable(
-                    f"newData.isNumber() && newData.val() % 1 == 0"
-                    f" && newData.val() >= {MIN_AMOUNT} && newData.val() <= {MAX_AMOUNT}"
-                )
-            },
-            # Al crear, todo hito empieza en custodia. Los cambios de estado llegan con la entrega de hitos.
-            "status": {
-                ".validate": one_of(escrow_status)
-                + f" && ((!{PROJECT_EXISTED} && newData.val() == 'funded')"
-                f" || ({PROJECT_EXISTED} && newData.val() == data.val()))"
-            },
-            "$other": reject_others,
-        }
-
-    def written_once(expression: str) -> str:
-        """Se escribe una sola vez con `expression` y después no cambia."""
-        return f"(!data.exists() && {expression}) || (data.exists() && newData.val() == data.val())"
 
     def query(field: str, value: str, extra: str = "") -> str:
         """Consulta permitida: campo, valor exacto y límite (y una condición extra, como el rol)."""
@@ -280,17 +375,18 @@ def projects_rules(project_status: list, escrow_status: list, technology_ids: li
                 f" || (data.child('status').val() == 'open' && {is_mentor})"
                 f" || (data.child('status').val() == 'evaluated' && {is_junior}))"
             ),
-            # Solo tres caminos: el cliente crea, un mentor evalúa y un junior toma. Nadie borra.
-            ".write": f"auth != null && newData.exists() && ({create} || {evaluate} || {take})",
+            # Solo tres caminos: el cliente crea, el cliente acepta una propuesta y un junior toma. Nadie borra.
+            ".write": f"auth != null && newData.exists() && ({create} || {accept} || {take})",
             ".validate": (
                 "newData.hasChildren(['clientId', 'clientName', 'company', 'title', 'description',"
-                " 'status', 'createdAt', 'milestones'])"
-                " && (newData.child('status').val() == 'open' || newData.hasChildren(['mentorId', 'mentorName', 'techStack']))"
+                " 'referenceBudget', 'status', 'createdAt'])"
+                " && (newData.child('status').val() == 'open' || newData.hasChildren(["
+                + ", ".join(f"'{field}'" for field in proposal_fields) + "]))"
                 " && (newData.child('status').val() == 'open' || newData.child('status').val() == 'evaluated'"
-                " || newData.hasChildren(['juniorId', 'juniorName', 'takenAt']))"
+                " || newData.hasChildren([" + ", ".join(f"'{field}'" for field in junior_fields) + "]))"
                 + "".join(
                     f" && (!data.hasChild('{field}') || newData.hasChild('{field}'))"
-                    for field in ["mentorId", "mentorName", "techStack", "juniorId", "juniorName", "takenAt"]
+                    for field in proposal_fields + junior_fields
                 )
             ),
             "clientId": {".validate": immutable("newData.isString()")},
@@ -298,6 +394,7 @@ def projects_rules(project_status: list, escrow_status: list, technology_ids: li
             "company": {".validate": immutable(project_text(1, MAX_COMPANY))},
             "title": {".validate": immutable(project_text(1, MAX_PROJECT_TITLE))},
             "description": {".validate": immutable(project_text(1, MAX_PROJECT_DESCRIPTION))},
+            "referenceBudget": {".validate": immutable(whole_number(MIN_REFERENCE_BUDGET, MAX_REFERENCE_BUDGET))},
             "status": {
                 ".validate": one_of(project_status)
                 + f" && ((!{PROJECT_EXISTED} && newData.val() == 'open')"
@@ -305,18 +402,24 @@ def projects_rules(project_status: list, escrow_status: list, technology_ids: li
                 " || (data.val() == 'open' && newData.val() == 'evaluated')"
                 " || (data.val() == 'evaluated' && newData.val() == 'inProgress'))))"
             },
-            "createdAt": {".validate": "newData.isNumber() && (" + written_once("newData.val() == now") + ")"},
-            "mentorId": {".validate": "newData.isString() && (" + written_once("newData.val() == auth.uid") + ")"},
+            "createdAt": {".validate": "newData.isNumber() && " + written_once("newData.val() == now")},
+            # Al aceptar se copian de la propuesta del senior elegido; después no cambian.
+            "mentorId": {".validate": f"{uid_text()} && " + written_once("true")},
             "mentorName": {
-                ".validate": f"{project_text(1, MAX_NAME)} && (" + written_once(f"newData.val() == {author_name}") + ")"
+                ".validate": f"{project_text(1, MAX_NAME)} && "
+                + written_once(f"newData.val() == {accepted_proposal(1)}.child('mentorName').val()")
             },
-            "techStack": tech_stack_rules(technology_ids, ios_ids),
-            "juniorId": {".validate": "newData.isString() && (" + written_once("newData.val() == auth.uid") + ")"},
+            "techStack": tech_stack_rules(technology_ids, ios_ids, accepted_from=accepted_proposal(1)),
+            "price": {
+                ".validate": "newData.isNumber() && "
+                + written_once(f"newData.val() == {accepted_proposal(1)}.child('price').val()")
+            },
+            "milestones": milestones_rules(complexity, escrow_status),
+            "juniorId": {".validate": f"{uid_text()} && " + written_once("newData.val() == auth.uid")},
             "juniorName": {
-                ".validate": f"{project_text(1, MAX_NAME)} && (" + written_once(f"newData.val() == {author_name}") + ")"
+                ".validate": f"{project_text(1, MAX_NAME)} && " + written_once(f"newData.val() == {author_name}")
             },
-            "takenAt": {".validate": "newData.isNumber() && (" + written_once("newData.val() == now") + ")"},
-            "milestones": milestone_rules,
+            "takenAt": {".validate": "newData.isNumber() && " + written_once("newData.val() == now")},
             "$other": reject_others,
         },
     }
@@ -392,8 +495,10 @@ def build_rules(options: dict, roles: list, project_enums: dict, technologies: t
                 }
             },
             "projects": projects_rules(
-                project_enums["ProjectStatus"], project_enums["EscrowStatus"], technologies[0], technologies[1]
+                project_enums["ProjectStatus"], project_enums["EscrowStatus"], project_enums["MilestoneComplexity"],
+                technologies[0], technologies[1]
             ),
+            "proposals": proposals_rules(technologies[0], technologies[1], project_enums["MilestoneComplexity"]),
         }
     }
 
@@ -408,7 +513,7 @@ def main() -> None:
         sys.exit(f"Faltan enums: {sorted(missing) or 'UserRole'}")
 
     project_enums = read_enum_cases(MODELS / "Project.swift")
-    missing_projects = {"ProjectStatus", "EscrowStatus"} - project_enums.keys()
+    missing_projects = {"ProjectStatus", "EscrowStatus", "MilestoneComplexity"} - project_enums.keys()
     if missing_projects:
         sys.exit(f"Faltan enums: {sorted(missing_projects)}")
 

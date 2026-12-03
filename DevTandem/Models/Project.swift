@@ -8,36 +8,33 @@
 import Foundation
 
 /// Estado de un proyecto en `/projects/{id}/status`. El `rawValue` es el valor guardado.
-/// Flujo: el cliente publica (`open`) → un mentor lo evalúa y define el stack (`evaluated`)
-/// → un junior lo toma (`inProgress`) → se liberan todos los hitos (`completed`).
+/// Flujo del mercado: el cliente publica y recibe propuestas (`open`) → acepta la de un senior
+/// (`evaluated`) → el senior elige a un junior entre los postulantes (`inProgress`).
 nonisolated enum ProjectStatus: String, CaseIterable, Codable, Sendable {
-    /// Publicado por el cliente, esperando que un mentor lo evalúe.
+    /// Publicado por el cliente; los seniors envían propuestas.
     case open
-    /// Un mentor se asignó y definió el stack; espera que un junior lo tome.
+    /// El cliente aceptó una propuesta: hay senior asignado, stack, precio e hitos. Los juniors postulan.
     case evaluated
-    /// Un junior lo tomó y está trabajando en los hitos.
+    /// El senior eligió a un junior y el trabajo empezó.
     case inProgress
-    /// Todos los hitos se liberaron.
-    case completed
 
     var title: String {
         switch self {
-        case .open: return "Esperando mentor"
-        case .evaluated: return "Evaluado, esperando junior"
+        case .open: return "Recibiendo propuestas"
+        case .evaluated: return "Senior asignado"
         case .inProgress: return "En curso"
-        case .completed: return "Terminado"
         }
     }
 
-    /// true si el estado exige un mentor asignado y su stack.
+    /// true si el estado exige un senior asignado con su propuesta (stack, precio e hitos).
     var requiresMentor: Bool { self != .open }
 
-    /// true si el estado exige un junior asignado.
-    var requiresJunior: Bool { self == .inProgress || self == .completed }
+    /// true si el estado exige un junior elegido.
+    var requiresJunior: Bool { self == .inProgress }
 }
 
 /// Estado del pago en custodia (escrow) de un hito. Los pagos de DevTándem son simulados.
-/// El `rawValue` es el valor guardado en `milestones/mN/status`.
+/// El `rawValue` es el valor guardado en `milestones/mN/escrowStatus`.
 nonisolated enum EscrowStatus: String, CaseIterable, Codable, Sendable {
     /// El cliente depositó el monto; queda retenido hasta aprobar el hito.
     case funded
@@ -63,12 +60,59 @@ nonisolated enum EscrowStatus: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Hito de un proyecto. El monto está en soles enteros.
+/// Complejidad estimada de un hito. El `rawValue` es el valor guardado.
+nonisolated enum MilestoneComplexity: String, CaseIterable, Codable, Sendable {
+    case low
+    case medium
+    case high
+
+    var title: String {
+        switch self {
+        case .low: return "Baja"
+        case .medium: return "Media"
+        case .high: return "Alta"
+        }
+    }
+}
+
+/// Hito tal como lo propone un senior: título, complejidad, días estimados y monto en soles enteros.
+nonisolated struct MilestonePlan: Codable, Equatable, Sendable {
+    let title: String
+    let complexity: MilestoneComplexity
+    let estimatedDays: Int
+    let amount: Int
+}
+
+/// Hito de un proyecto con senior asignado: el de la propuesta aceptada más su pago en custodia.
 nonisolated struct Milestone: Codable, Equatable, Sendable {
     let title: String
-    let description: String
+    let complexity: MilestoneComplexity
+    let estimatedDays: Int
     let amount: Int
-    let status: EscrowStatus
+    let escrowStatus: EscrowStatus
+
+    init(title: String, complexity: MilestoneComplexity, estimatedDays: Int, amount: Int, escrowStatus: EscrowStatus) {
+        self.title = title
+        self.complexity = complexity
+        self.estimatedDays = estimatedDays
+        self.amount = amount
+        self.escrowStatus = escrowStatus
+    }
+
+    /// Hito de la propuesta aceptada, con el monto en custodia.
+    init(plan: MilestonePlan, escrowStatus: EscrowStatus = .funded) {
+        self.init(
+            title: plan.title,
+            complexity: plan.complexity,
+            estimatedDays: plan.estimatedDays,
+            amount: plan.amount,
+            escrowStatus: escrowStatus
+        )
+    }
+
+    var plan: MilestonePlan {
+        MilestonePlan(title: title, complexity: complexity, estimatedDays: estimatedDays, amount: amount)
+    }
 }
 
 /// Datos de un proyecto tal como se guardan en Realtime Database, en `/projects/{projectId}`.
@@ -76,32 +120,37 @@ nonisolated struct Milestone: Codable, Equatable, Sendable {
 ///
 /// JSON que produce (contrato de datos):
 /// ```
-/// clientId, clientName, company, title, description, status, createdAt (milisegundos),
-/// mentorId?, mentorName?, techStack?: { techId: true, … },
-/// juniorId?, juniorName?, takenAt? (milisegundos),
-/// milestones: { m1: { title, description, amount, status }, m2: …, … m5 }
+/// siempre: clientId, clientName, company, title, description, referenceBudget, status, createdAt (ms)
+/// desde evaluated: mentorId, mentorName, techStack { techId: true }, price,
+///                  milestones { m1: { title, complexity, estimatedDays, amount, escrowStatus }, … m5 }
+/// desde inProgress: juniorId, juniorName, takenAt (ms)
 /// ```
-/// Los hitos se guardan con claves fijas `m1…m5` y el stack como mapa `{techId: true}` (no como arrays),
-/// para que las reglas de seguridad puedan validar cada clave y su cantidad.
+/// La lectura es estricta: un registro con la forma anterior (hitos sin complejidad o sin
+/// presupuesto de referencia) no se puede decodificar y la lista lo omite con un log.
 nonisolated struct ProjectRecord: Codable, Equatable, Sendable {
     let clientId: String
     let clientName: String
     let company: String
     let title: String
     let description: String
+    /// Presupuesto de referencia del cliente, en soles enteros. Orienta a los seniors; no es el precio.
+    let referenceBudget: Int
     let status: ProjectStatus
     let createdAt: Date
     let mentorId: String?
     let mentorName: String?
     /// Ids del banco de tecnologías, en el orden del banco. Vacío mientras el proyecto está `open`.
     let techStack: [String]
+    /// Precio de la propuesta aceptada (suma de los montos de los hitos). nil mientras está `open`.
+    let price: Int?
+    /// Hitos de la propuesta aceptada. Vacío mientras está `open`.
+    let milestones: [Milestone]
     let juniorId: String?
     let juniorName: String?
     let takenAt: Date?
-    let milestones: [Milestone]
 
     /// Máximo de hitos por proyecto: tantas claves como `m1…m5` existen en las reglas.
-    static let maximumMilestones = 5
+    static let maximumMilestones = ContractCoding.maximumMilestones
     /// Máximo de tecnologías del stack. Las reglas cuentan las claves con el mismo límite.
     static let maximumTechStack = 8
 
@@ -111,41 +160,50 @@ nonisolated struct ProjectRecord: Codable, Equatable, Sendable {
         company: String,
         title: String,
         description: String,
+        referenceBudget: Int,
         status: ProjectStatus,
         createdAt: Date,
         mentorId: String? = nil,
         mentorName: String? = nil,
         techStack: [String] = [],
+        price: Int? = nil,
+        milestones: [Milestone] = [],
         juniorId: String? = nil,
         juniorName: String? = nil,
-        takenAt: Date? = nil,
-        milestones: [Milestone]
+        takenAt: Date? = nil
     ) {
         self.clientId = clientId
         self.clientName = clientName
         self.company = company
         self.title = title
         self.description = description
+        self.referenceBudget = referenceBudget
         self.status = status
         self.createdAt = createdAt
         self.mentorId = mentorId
         self.mentorName = mentorName
         self.techStack = TechnologyBank.sortedIDs(techStack)
+        self.price = price
+        self.milestones = milestones
         self.juniorId = juniorId
         self.juniorName = juniorName
         self.takenAt = takenAt
-        self.milestones = milestones
     }
 
     // MARK: - Valores derivados
 
-    /// Suma de los montos de todos los hitos, en soles.
-    var totalAmount: Int {
-        milestones.reduce(0) { $0 + $1.amount }
+    /// Reparto 60/20/20 del precio. nil mientras no hay propuesta aceptada.
+    var priceBreakdown: PriceBreakdown? {
+        price.map(PriceBreakdown.init(total:))
+    }
+
+    /// Suma de los días estimados de los hitos.
+    var totalDays: Int {
+        milestones.reduce(0) { $0 + $1.estimatedDays }
     }
 
     var releasedCount: Int {
-        milestones.filter { $0.status == .released }.count
+        milestones.filter { $0.escrowStatus == .released }.count
     }
 
     /// Fracción de hitos con el pago liberado (0 si no hay hitos).
@@ -163,41 +221,9 @@ nonisolated struct ProjectRecord: Codable, Equatable, Sendable {
     // MARK: - Codable
 
     enum CodingKeys: String, CodingKey {
-        case clientId, clientName, company, title, description, status, createdAt
-        case mentorId, mentorName, techStack
-        case juniorId, juniorName, takenAt, milestones
-    }
-
-    /// Clave de un hito: `m1` para el primero, `m2` para el segundo, etc.
-    struct MilestoneKey: CodingKey {
-        let stringValue: String
-        var intValue: Int? { nil }
-
-        init(index: Int) {
-            stringValue = "m\(index + 1)"
-        }
-
-        init?(stringValue: String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Int) {
-            return nil
-        }
-    }
-
-    /// Clave del stack: el id de la tecnología.
-    struct TechStackKey: CodingKey {
-        let stringValue: String
-        var intValue: Int? { nil }
-
-        init?(stringValue: String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Int) {
-            return nil
-        }
+        case clientId, clientName, company, title, description, referenceBudget, status, createdAt
+        case mentorId, mentorName, techStack, price, milestones
+        case juniorId, juniorName, takenAt
     }
 
     init(from decoder: Decoder) throws {
@@ -207,76 +233,50 @@ nonisolated struct ProjectRecord: Codable, Equatable, Sendable {
         company = try container.decode(String.self, forKey: .company)
         title = try container.decode(String.self, forKey: .title)
         description = try container.decode(String.self, forKey: .description)
+        referenceBudget = try container.decode(Int.self, forKey: .referenceBudget)
         status = try container.decode(ProjectStatus.self, forKey: .status)
-        createdAt = Date(timeIntervalSince1970: try container.decode(Double.self, forKey: .createdAt) / 1000)
+        createdAt = try ContractCoding.decodeDate(in: container, forKey: .createdAt)
         mentorId = try container.decodeIfPresent(String.self, forKey: .mentorId)
         mentorName = try container.decodeIfPresent(String.self, forKey: .mentorName)
+        price = try container.decodeIfPresent(Int.self, forKey: .price)
         juniorId = try container.decodeIfPresent(String.self, forKey: .juniorId)
         juniorName = try container.decodeIfPresent(String.self, forKey: .juniorName)
         takenAt = try container.decodeIfPresent(Double.self, forKey: .takenAt)
             .map { Date(timeIntervalSince1970: $0 / 1000) }
 
-        // Stack: solo ids del banco con valor true, entre 1 y el máximo. Si no está, queda vacío.
-        if container.contains(.techStack) {
-            let stackContainer = try container.nestedContainer(keyedBy: TechStackKey.self, forKey: .techStack)
-            var ids: [String] = []
-            for key in stackContainer.allKeys {
-                let isTrue = try stackContainer.decode(Bool.self, forKey: key)
-                guard isTrue, TechnologyBank.technology(id: key.stringValue) != nil else {
-                    throw DecodingError.dataCorruptedError(
-                        forKey: .techStack,
-                        in: container,
-                        debugDescription: "El stack solo admite ids del banco con valor true"
-                    )
-                }
-                ids.append(key.stringValue)
-            }
-            guard (1...Self.maximumTechStack).contains(ids.count) else {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .techStack,
-                    in: container,
-                    debugDescription: "El stack tiene entre 1 y \(Self.maximumTechStack) tecnologías"
-                )
-            }
-            techStack = TechnologyBank.sortedIDs(ids)
-        } else {
-            techStack = []
-        }
+        techStack = container.contains(.techStack)
+            ? try ContractCoding.decodeTechnologyIDs(in: container, forKey: .techStack, maximum: Self.maximumTechStack)
+            : []
+        milestones = container.contains(.milestones)
+            ? try ContractCoding.decodeMilestones(Milestone.self, in: container, forKey: .milestones)
+            : []
 
-        // Cada estado exige los datos de quienes ya intervinieron.
-        if status.requiresMentor, mentorId == nil || mentorName == nil || techStack.isEmpty {
+        // Cada estado exige los datos de quienes ya intervinieron, y nada más.
+        let hasProposal = mentorId != nil && mentorName != nil && !techStack.isEmpty && price != nil && !milestones.isEmpty
+        let hasAnyProposalData = mentorId != nil || mentorName != nil || !techStack.isEmpty || price != nil || !milestones.isEmpty
+        if status.requiresMentor ? !hasProposal : hasAnyProposalData {
             throw DecodingError.dataCorruptedError(
                 forKey: .status,
                 in: container,
-                debugDescription: "El estado \(status.rawValue) exige mentorId, mentorName y techStack"
+                debugDescription: "El estado \(status.rawValue) no coincide con los datos de la propuesta aceptada"
             )
         }
-        if status.requiresJunior, juniorId == nil || juniorName == nil || takenAt == nil {
+        let hasJunior = juniorId != nil && juniorName != nil && takenAt != nil
+        let hasAnyJuniorData = juniorId != nil || juniorName != nil || takenAt != nil
+        if status.requiresJunior ? !hasJunior : hasAnyJuniorData {
             throw DecodingError.dataCorruptedError(
                 forKey: .status,
                 in: container,
-                debugDescription: "El estado \(status.rawValue) exige juniorId, juniorName y takenAt"
+                debugDescription: "El estado \(status.rawValue) no coincide con los datos del junior"
             )
         }
-
-        // Los hitos se leen en orden m1, m2, … hasta el primero que falte. Si hay claves que no
-        // se leyeron (un hueco, como m1 y m3, o claves desconocidas) o no hay ninguno, el dato es inválido.
-        let milestonesContainer = try container.nestedContainer(keyedBy: MilestoneKey.self, forKey: .milestones)
-        var decoded: [Milestone] = []
-        for index in 0..<Self.maximumMilestones {
-            guard let milestone = try milestonesContainer.decodeIfPresent(Milestone.self, forKey: MilestoneKey(index: index)) else {
-                break
-            }
-            decoded.append(milestone)
-        }
-        guard !decoded.isEmpty, milestonesContainer.allKeys.count == decoded.count else {
+        if let price, price != milestones.reduce(0, { $0 + $1.amount }) {
             throw DecodingError.dataCorruptedError(
-                forKey: .milestones,
+                forKey: .price,
                 in: container,
-                debugDescription: "Los hitos deben ser m1…m\(Self.maximumMilestones), sin huecos ni claves extra"
+                debugDescription: "El precio debe ser la suma de los montos de los hitos"
             )
         }
-        milestones = decoded
     }
 
     func encode(to encoder: Encoder) throws {
@@ -286,10 +286,12 @@ nonisolated struct ProjectRecord: Codable, Equatable, Sendable {
         try container.encode(company, forKey: .company)
         try container.encode(title, forKey: .title)
         try container.encode(description, forKey: .description)
+        try container.encode(referenceBudget, forKey: .referenceBudget)
         try container.encode(status, forKey: .status)
         try container.encode(UserProfile.milliseconds(from: createdAt), forKey: .createdAt)
         try container.encodeIfPresent(mentorId, forKey: .mentorId)
         try container.encodeIfPresent(mentorName, forKey: .mentorName)
+        try container.encodeIfPresent(price, forKey: .price)
         try container.encodeIfPresent(juniorId, forKey: .juniorId)
         try container.encodeIfPresent(juniorName, forKey: .juniorName)
         try container.encodeIfPresent(takenAt.map(UserProfile.milliseconds(from:)), forKey: .takenAt)
@@ -304,27 +306,11 @@ nonisolated struct ProjectRecord: Codable, Equatable, Sendable {
             )
         }
         if !techStack.isEmpty {
-            try container.encode(Self.techStackValue(techStack), forKey: .techStack)
+            try container.encode(ContractCoding.technologyMap(techStack), forKey: .techStack)
         }
-
-        guard milestones.count <= Self.maximumMilestones else {
-            throw EncodingError.invalidValue(
-                milestones,
-                EncodingError.Context(
-                    codingPath: encoder.codingPath + [CodingKeys.milestones],
-                    debugDescription: "Un proyecto tiene como máximo \(Self.maximumMilestones) hitos"
-                )
-            )
+        if !milestones.isEmpty {
+            try ContractCoding.encodeMilestones(milestones, in: &container, forKey: .milestones)
         }
-        var milestonesContainer = container.nestedContainer(keyedBy: MilestoneKey.self, forKey: .milestones)
-        for (index, milestone) in milestones.enumerated() {
-            try milestonesContainer.encode(milestone, forKey: MilestoneKey(index: index))
-        }
-    }
-
-    /// Forma guardada del stack: `{techId: true}`. La usan la codificación y `ProjectRepository.evaluate`.
-    static func techStackValue(_ ids: [String]) -> [String: Bool] {
-        Dictionary(uniqueKeysWithValues: Set(ids).map { ($0, true) })
     }
 }
 

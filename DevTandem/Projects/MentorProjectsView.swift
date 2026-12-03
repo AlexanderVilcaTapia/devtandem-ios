@@ -7,8 +7,8 @@
 
 import SwiftUI
 
-/// Pestaña "Proyectos" del mentor: tabla UIKit con los proyectos abiertos y los que se asignó.
-/// Al tocar uno abre el detalle, donde puede asignárselo y definir el stack.
+/// Pestaña "Proyectos" del senior: tabla UIKit con los proyectos abiertos (donde envía su propuesta)
+/// y los asignados a él (cuando el cliente aceptó su propuesta).
 struct MentorProjectsView: View {
     @State private var open: ProjectListViewModel
     @State private var mine: ProjectListViewModel
@@ -36,7 +36,7 @@ struct MentorProjectsView: View {
         [
             ProjectTableSection(
                 id: Self.openSection,
-                title: "Abiertos, esperan mentor",
+                title: "Abiertos, reciben propuestas",
                 state: open.state,
                 emptyMessage: "No hay proyectos abiertos por ahora."
             ) { project in
@@ -46,7 +46,7 @@ struct MentorProjectsView: View {
                 id: Self.mineSection,
                 title: "Asignados a mí",
                 state: mine.state,
-                emptyMessage: "Aún no te asignaste ningún proyecto."
+                emptyMessage: "Aún no te asignaron ningún proyecto. Cuando un cliente acepte tu propuesta, aparecerá aquí."
             ) { project in
                 ProjectTableRow(
                     projectID: project.id,
@@ -83,92 +83,16 @@ struct MentorProjectsView: View {
         .task(id: mine.reloadToken) { await mine.load() }
         .navigationDestination(item: $selectedProjectID) { id in
             if let project = (open.projects + mine.projects).first(where: { $0.id == id }) {
-                MentorProjectDetailScreen(
-                    project: project,
-                    repository: repository,
-                    accountService: accountService,
-                    mentorName: mentorName
-                )
+                ProjectDetailView(project: project) {
+                    EmptyView()
+                }
                 .id(id)
             } else {
                 ContentUnavailableView(
                     "Este proyecto ya no está disponible",
                     systemImage: "tray",
-                    description: Text("Otro mentor pudo haberlo evaluado.")
+                    description: Text("El cliente pudo haber aceptado otra propuesta.")
                 )
-            }
-        }
-    }
-}
-
-/// Detalle del proyecto para el mentor: si está abierto, define el stack y se lo asigna.
-private struct MentorProjectDetailScreen: View {
-    /// Versión en vivo del proyecto (llega de las listas).
-    let project: Project
-    @State private var viewModel: EvaluateProjectViewModel
-
-    init(project: Project, repository: ProjectRepository, accountService: AccountService, mentorName: String) {
-        self.project = project
-        _viewModel = State(initialValue: EvaluateProjectViewModel(
-            project: project,
-            repository: repository,
-            accountService: accountService,
-            mentorName: mentorName
-        ))
-    }
-
-    var body: some View {
-        ProjectDetailView(project: project) {
-            if viewModel.didEvaluate {
-                Section {
-                    Label("Te asignaste este proyecto. Ya está visible para los juniors.", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(Color.brandGreen)
-                }
-            } else if project.status == .open {
-                Section {
-                    TechnologyPicker(selection: $viewModel.selection, isDisabled: viewModel.isSaving)
-                } header: {
-                    Text("Define el stack")
-                } footer: {
-                    Text("Elige de 1 a \(ProjectLimits.maximumTechnologies) tecnologías, con al menos una de iOS. Después el stack ya no se puede cambiar.")
-                }
-
-                if let message = viewModel.errorMessage {
-                    Section {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .font(.subheadline)
-                    }
-                }
-
-                Section {
-                    Button {
-                        viewModel.requestEvaluation()
-                    } label: {
-                        HStack {
-                            Label("Asignarme y definir stack", systemImage: "checkmark.seal")
-                            Spacer()
-                            if viewModel.isSaving {
-                                ProgressView()
-                                    .accessibilityLabel("Asignando proyecto")
-                            }
-                        }
-                    }
-                    .disabled(!viewModel.canEvaluate)
-                }
-            }
-        }
-        .confirmationDialog("¿Asignarte este proyecto?", isPresented: $viewModel.isConfirming, titleVisibility: .visible) {
-            Button("Asignarme") {
-                Task { await viewModel.evaluate() }
-            }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Quedarás como mentor del proyecto y revisarás las entregas del junior.")
-        }
-        .onChange(of: viewModel.errorMessage) { _, message in
-            if let message {
-                AccessibilityNotification.Announcement(message).post()
             }
         }
     }

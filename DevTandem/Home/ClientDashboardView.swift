@@ -50,7 +50,7 @@ struct ClientDashboardView: View {
 
                 summaryCard
 
-                SectionHeader(title: "Tus proyectos", subtitle: "Estado en vivo, avance por hitos y pago")
+                SectionHeader(title: "Tus proyectos", subtitle: "Estado en vivo, propuestas, avance y pago")
                 projectsContent
 
                 EscrowExplainerCard()
@@ -93,7 +93,7 @@ struct ClientDashboardView: View {
             company: client.company
         ) { _ in
             newProject = nil
-            publishedNotice = "Proyecto publicado. Un mentor senior lo revisará y definirá el stack."
+            publishedNotice = "Proyecto publicado. Los seniors ya pueden enviarte sus propuestas."
         }
     }
 
@@ -116,8 +116,8 @@ struct ClientDashboardView: View {
 
     private var summaryCard: some View {
         let milestones = list.projects.flatMap(\.record.milestones)
-        let inEscrow = milestones.filter { $0.status != .released }.reduce(0) { $0 + $1.amount }
-        let released = milestones.filter { $0.status == .released }.reduce(0) { $0 + $1.amount }
+        let inEscrow = milestones.filter { $0.escrowStatus != .released }.reduce(0) { $0 + $1.amount }
+        let released = milestones.filter { $0.escrowStatus == .released }.reduce(0) { $0 + $1.amount }
 
         return Card("Resumen", systemImage: "chart.pie") {
             AdaptiveStack {
@@ -141,7 +141,7 @@ struct ClientDashboardView: View {
             Card {
                 Text("Aún no publicas proyectos.")
                     .font(.headline)
-                Text("Publica uno con sus hitos: un mentor senior lo revisará y luego lo tomará un junior.")
+                Text("Publica uno con tu presupuesto de referencia: los seniors te enviarán propuestas con stack, hitos y precio.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -174,15 +174,15 @@ struct ClientDashboardView: View {
     }
 }
 
-/// Tarjeta de un proyecto del cliente: estado, equipo, avance e hitos con su estado de pago.
+/// Tarjeta de un proyecto del cliente: estado, equipo y, con senior asignado, avance e hitos con su pago.
 private struct ProjectCard: View {
     let project: Project
 
     private var team: String {
         switch (project.mentorName, project.juniorName) {
-        case (nil, _): return "Esperando que un mentor lo evalúe"
-        case (let mentor?, nil): return "Mentor: \(mentor) · esperando junior"
-        case (let mentor?, let junior?): return "Mentor: \(mentor) · Junior: \(junior)"
+        case (nil, _): return "Recibiendo propuestas de seniors"
+        case (let mentor?, nil): return "Senior: \(mentor) · eligiendo junior"
+        case (let mentor?, let junior?): return "Senior: \(mentor) · Junior: \(junior)"
         }
     }
 
@@ -194,16 +194,22 @@ private struct ProjectCard: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            ProgressBar(progress: project.progress, label: "Avance de \(project.title)", tint: .brandGreen)
-            Text("\(project.releasedCount) de \(project.milestones.count) hitos liberados · Total \(Money.soles(project.totalAmount))")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let price = project.price {
+                ProgressBar(progress: project.progress, label: "Avance de \(project.title)", tint: .brandGreen)
+                Text("\(project.releasedCount) de \(project.milestones.count) hitos liberados · Precio \(Money.soles(price))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            Divider()
+                Divider()
 
-            ForEach(Array(project.milestones.enumerated()), id: \.offset) { _, milestone in
-                MilestoneRow(milestone: milestone)
+                ForEach(Array(project.milestones.enumerated()), id: \.offset) { _, milestone in
+                    MilestoneRow(milestone: milestone)
+                }
+            } else {
+                Text("Presupuesto de referencia: \(Money.soles(project.referenceBudget))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -217,15 +223,15 @@ private struct MilestoneRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: milestone.status.symbolName)
-                .foregroundStyle(milestone.status.tint)
+            Image(systemName: milestone.escrowStatus.symbolName)
+                .foregroundStyle(milestone.escrowStatus.tint)
                 .frame(width: iconWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(milestone.title)
                     .font(.subheadline.weight(.medium))
                 AdaptiveStack(spacing: 4) {
-                    Text(milestone.status.title)
-                        .foregroundStyle(milestone.status.tint)
+                    Text(milestone.escrowStatus.title)
+                        .foregroundStyle(milestone.escrowStatus.tint)
                     Text(Money.soles(milestone.amount))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -242,9 +248,9 @@ private struct MilestoneRow: View {
 private struct EscrowExplainerCard: View {
     var body: some View {
         Card("¿Cómo funciona la custodia?", systemImage: "lock.shield") {
-            step(1, "Depositas el monto del hito y queda retenido en custodia.")
-            step(2, "El junior entrega y un mentor senior revisa el código.")
-            step(3, "Cuando apruebas el hito, el pago se libera al junior.")
+            step(1, "Aceptas la propuesta de un senior y el monto de cada hito queda en custodia.")
+            step(2, "El junior entrega y el senior revisa el código.")
+            step(3, "Cuando se aprueba el hito, el pago se reparte: 60 % junior, 20 % senior y 20 % plataforma.")
             Text("En esta versión los pagos son simulados: no se mueve dinero real.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

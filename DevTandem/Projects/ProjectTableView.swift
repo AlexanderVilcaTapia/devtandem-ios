@@ -49,10 +49,13 @@ extension ProjectTableSection {
 }
 
 extension Project {
-    /// Resumen de una línea: empresa, hitos y monto total.
+    /// Resumen de una línea: empresa y presupuesto de referencia; con senior asignado, hitos y precio.
     var summaryLine: String {
+        guard let price = record.price else {
+            return "\(record.company) · Presupuesto ref. \(Money.soles(record.referenceBudget))"
+        }
         let milestones = record.milestones.count == 1 ? "1 hito" : "\(record.milestones.count) hitos"
-        return "\(record.company) · \(milestones) · \(Money.soles(record.totalAmount))"
+        return "\(record.company) · \(milestones) · \(Money.soles(price))"
     }
 
     /// Nombres del stack, separados por comas (vacío si aún no hay stack).

@@ -8,7 +8,8 @@
 import Foundation
 import Observation
 
-/// Formulario para que el cliente publique un proyecto con sus hitos.
+/// Formulario para que el cliente publique un proyecto con su presupuesto de referencia.
+/// Los hitos y el precio los proponen los seniors.
 /// Valida con `ProjectValidator` y guarda con `ProjectRepository`.
 @MainActor
 /// `Identifiable` (por identidad del objeto) para presentarlo con `sheet(item:)`.
@@ -44,31 +45,17 @@ final class NewProjectViewModel: Identifiable {
         self.onCreated = onCreated
     }
 
-    var totalText: String {
-        Money.soles(form.partialTotal)
+    /// Presupuesto de referencia en soles, tal como se leerá al guardar (vacío si aún no es un número válido).
+    var budgetText: String {
+        guard let budget = ProjectValidator.parsedAmount(form.referenceBudget),
+              (ProjectLimits.minimumReferenceBudget...ProjectLimits.maximumReferenceBudget).contains(budget) else {
+            return ""
+        }
+        return Money.soles(budget)
     }
 
     func error(for field: ProjectFormField) -> String? {
         fieldErrors[field]
-    }
-
-    // MARK: - Hitos
-
-    func addMilestone() {
-        guard form.canAddMilestone, !isSaving else { return }
-        form.milestones.append(MilestoneForm())
-    }
-
-    func removeMilestone(id: UUID) {
-        guard form.canRemoveMilestone, !isSaving else { return }
-        form.milestones.removeAll { $0.id == id }
-        // Los errores de hitos se guardan por posición: al quitar uno, dejarían de apuntar bien.
-        fieldErrors = fieldErrors.filter { field, _ in
-            switch field {
-            case .milestoneTitle, .milestoneDescription, .milestoneAmount, .milestones: return false
-            default: return true
-            }
-        }
     }
 
     // MARK: - Guardar

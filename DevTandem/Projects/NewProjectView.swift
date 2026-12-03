@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// Formulario para publicar un proyecto con 1 a 5 hitos. Se muestra en una hoja (sheet).
+/// Formulario para publicar un proyecto con su presupuesto de referencia. Se muestra en una hoja (sheet).
 struct NewProjectView: View {
     @Bindable var viewModel: NewProjectViewModel
     let onCancel: () -> Void
@@ -27,30 +27,7 @@ struct NewProjectView: View {
 
                 projectSection
 
-                ForEach(Array(viewModel.form.milestones.enumerated()), id: \.element.id) { index, milestone in
-                    milestoneSection(index: index, id: milestone.id)
-                }
-
-                Section {
-                    Button {
-                        viewModel.addMilestone()
-                    } label: {
-                        Label("Agregar hito", systemImage: "plus.circle.fill")
-                    }
-                    .disabled(!viewModel.form.canAddMilestone || viewModel.isSaving)
-                } footer: {
-                    Text("Hasta \(ProjectLimits.maximumMilestones) hitos. Cada monto queda en custodia (simulada) hasta que se apruebe el hito.")
-                }
-
-                Section {
-                    LabeledContent("Total del proyecto") {
-                        Text(viewModel.totalText)
-                            .font(.headline)
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                            .animation(.default, value: viewModel.form.partialTotal)
-                    }
-                }
+                budgetSection
             }
             .navigationTitle("Nuevo proyecto")
             .navigationBarTitleDisplayMode(.inline)
@@ -84,30 +61,31 @@ struct NewProjectView: View {
         } header: {
             Text("Proyecto")
         } footer: {
-            Text("Un mentor senior revisará tu proyecto y definirá las tecnologías antes de que lo tome un junior.")
+            Text("Describe el problema y lo que esperas lograr. Los seniors verán este texto para armar sus propuestas.")
         }
     }
 
-    private func milestoneSection(index: Int, id: UUID) -> some View {
+    private var budgetSection: some View {
         Section {
-            field("Título del hito", text: milestoneBinding(id: id, \.title), field: .milestoneTitle(index))
-            field("Descripción (opcional)", text: milestoneBinding(id: id, \.description), field: .milestoneDescription(index), axis: .vertical)
-            field("Monto en soles (\(ProjectLimits.minimumAmount) a \(ProjectLimits.maximumAmount))", text: milestoneBinding(id: id, \.amount), field: .milestoneAmount(index))
-                .keyboardType(.numberPad)
-        } header: {
-            HStack {
-                Text("Hito \(index + 1)")
-                Spacer()
-                if viewModel.form.canRemoveMilestone {
-                    Button(role: .destructive) {
-                        viewModel.removeMilestone(id: id)
-                    } label: {
-                        Label("Quitar", systemImage: "minus.circle")
-                            .font(.caption)
-                    }
-                    .accessibilityLabel("Quitar hito \(index + 1)")
+            field(
+                "Presupuesto en soles (\(ProjectLimits.minimumReferenceBudget) a \(ProjectLimits.maximumReferenceBudget))",
+                text: $viewModel.form.referenceBudget,
+                field: .referenceBudget
+            )
+            .keyboardType(.numberPad)
+            if !viewModel.budgetText.isEmpty {
+                LabeledContent("Presupuesto de referencia") {
+                    Text(viewModel.budgetText)
+                        .font(.headline)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .animation(.default, value: viewModel.budgetText)
                 }
             }
+        } header: {
+            Text("Presupuesto de referencia")
+        } footer: {
+            Text("Orienta a los seniors; no es el precio final. Cada senior propone su precio, sus hitos y el stack, y tú eliges la propuesta.")
         }
     }
 
@@ -130,17 +108,6 @@ struct NewProjectView: View {
                     .accessibilityHidden(true)
             }
         }
-    }
-
-    /// Binding a un campo de un hito, buscado por id (los índices cambian al quitar hitos).
-    private func milestoneBinding(id: UUID, _ keyPath: WritableKeyPath<MilestoneForm, String>) -> Binding<String> {
-        Binding(
-            get: { viewModel.form.milestones.first { $0.id == id }?[keyPath: keyPath] ?? "" },
-            set: { newValue in
-                guard let index = viewModel.form.milestones.firstIndex(where: { $0.id == id }) else { return }
-                viewModel.form.milestones[index][keyPath: keyPath] = newValue
-            }
-        )
     }
 
     private func save() async {

@@ -24,9 +24,6 @@ protocol ProjectRepository: AnyObject {
     func create(_ record: ProjectRecord) async throws(RemoteDataError) -> String
     /// Lista en vivo de los proyectos de la consulta. El listener se quita al terminar el stream.
     func projects(matching query: ProjectQuery) -> AsyncStream<ProjectListEvent>
-    /// El mentor se asigna un proyecto abierto y define su stack (ids del banco ya validados).
-    /// Las reglas rechazan la escritura si el proyecto ya no está abierto.
-    func evaluate(projectId: String, mentorId: String, mentorName: String, techStack: [String]) async throws(RemoteDataError)
     /// El junior toma un proyecto evaluado. Las reglas rechazan la escritura si ya no está evaluado.
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError)
 }
@@ -80,23 +77,6 @@ final class RealtimeProjectRepository: ProjectRepository {
         }
         try handle(outcome, operation: "create")
         return projectId
-    }
-
-    // MARK: - Evaluar (mentor)
-
-    func evaluate(projectId: String, mentorId: String, mentorName: String, techStack: [String]) async throws(RemoteDataError) {
-        let reference = projectsReference.child(projectId)
-        let values: [String: Any] = [
-            ProjectRecord.CodingKeys.status.rawValue: ProjectStatus.evaluated.rawValue,
-            ProjectRecord.CodingKeys.mentorId.rawValue: mentorId,
-            ProjectRecord.CodingKeys.mentorName.rawValue: mentorName,
-            // Mapa {techId: true}: reemplaza el nodo techStack completo.
-            ProjectRecord.CodingKeys.techStack.rawValue: ProjectRecord.techStackValue(techStack)
-        ]
-        let outcome = await perform { completion in
-            reference.updateChildValues(values) { error, _ in completion(error) }
-        }
-        try handle(outcome, operation: "evaluate")
     }
 
     // MARK: - Tomar (junior)

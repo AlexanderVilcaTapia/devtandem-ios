@@ -7,79 +7,45 @@
 
 import Foundation
 
-/// Límites de un proyecto. Las reglas de Realtime Database usan los mismos (DatabaseRulesTests lo comprueba).
+/// Límites de proyectos, propuestas y postulaciones. Las reglas de Realtime Database usan los mismos
+/// (DatabaseRulesTests lo comprueba).
 nonisolated enum ProjectLimits {
     static let maximumTitleLength = 80
     static let maximumDescriptionLength = 1000
-    /// Máximo de tecnologías del stack que define el mentor.
+    /// Presupuesto de referencia del cliente, en soles enteros.
+    static let minimumReferenceBudget = 50
+    static let maximumReferenceBudget = 100_000
+    /// Máximo de tecnologías del stack que propone el senior.
     static let maximumTechnologies = ProjectRecord.maximumTechStack
     static let maximumMilestones = ProjectRecord.maximumMilestones
     static let maximumMilestoneTitleLength = 80
-    static let maximumMilestoneDescriptionLength = 500
     /// Monto de un hito, en soles enteros.
     static let minimumAmount = 50
     static let maximumAmount = 20_000
-}
-
-/// Lo que el cliente escribe en el formulario de un hito, sin validar.
-nonisolated struct MilestoneForm: Identifiable, Equatable {
-    /// Solo identifica la fila en la UI; no se guarda.
-    let id: UUID
-    var title: String
-    var description: String
-    /// Monto como texto, tal como lo escribe el usuario.
-    var amount: String
-
-    init(id: UUID = UUID(), title: String = "", description: String = "", amount: String = "") {
-        self.id = id
-        self.title = title
-        self.description = description
-        self.amount = amount
-    }
+    /// Días estimados de un hito.
+    static let minimumEstimatedDays = 1
+    static let maximumEstimatedDays = 365
+    /// Mensaje de la propuesta del senior (obligatorio).
+    static let maximumProposalMessageLength = 1000
+    /// Mensaje de la postulación del junior (opcional).
+    static let maximumApplicationMessageLength = 500
 }
 
 /// Lo que el cliente escribe en el formulario de un proyecto nuevo, sin validar.
 nonisolated struct ProjectForm: Equatable {
     var title = ""
     var description = ""
-    var milestones: [MilestoneForm] = [MilestoneForm()]
-
-    var canAddMilestone: Bool {
-        milestones.count < ProjectLimits.maximumMilestones
-    }
-
-    var canRemoveMilestone: Bool {
-        milestones.count > 1
-    }
-
-    /// Suma de los montos que ya son válidos (dentro del rango permitido), para mostrar el total
-    /// mientras se escribe. Ignorar los que están fuera de rango evita desbordar `Int` con números enormes.
-    var partialTotal: Int {
-        let range = ProjectLimits.minimumAmount...ProjectLimits.maximumAmount
-        return milestones
-            .compactMap { ProjectValidator.parsedAmount($0.amount) }
-            .filter { range.contains($0) }
-            .reduce(0, +)
-    }
+    /// Presupuesto de referencia como texto, tal como lo escribe el usuario.
+    var referenceBudget = ""
 }
 
 /// Proyecto ya validado y normalizado, listo para guardar.
 nonisolated struct ValidatedProject: Equatable {
-    struct ValidatedMilestone: Equatable {
-        let title: String
-        let description: String
-        let amount: Int
-    }
-
     let title: String
     let description: String
-    let milestones: [ValidatedMilestone]
+    let referenceBudget: Int
 
-    var totalAmount: Int {
-        milestones.reduce(0) { $0 + $1.amount }
-    }
-
-    /// Registro a guardar en `/projects/{id}`: abierto, sin mentor, sin stack, sin junior y con cada hito en custodia.
+    /// Registro a guardar en `/projects/{id}`: abierto, sin senior, sin stack, sin precio, sin hitos y sin junior.
     /// `createdAt` lo reemplaza el repositorio por la hora del servidor.
     func makeRecord(clientId: String, clientName: String, company: String, createdAt: Date) -> ProjectRecord {
         ProjectRecord(
@@ -88,11 +54,9 @@ nonisolated struct ValidatedProject: Equatable {
             company: company,
             title: title,
             description: description,
+            referenceBudget: referenceBudget,
             status: .open,
-            createdAt: createdAt,
-            milestones: milestones.map {
-                Milestone(title: $0.title, description: $0.description, amount: $0.amount, status: .funded)
-            }
+            createdAt: createdAt
         )
     }
 }

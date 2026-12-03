@@ -18,3 +18,10 @@ nonisolated enum Money {
         )
     }
 }
+
+/// Texto de una cantidad de días ("1 día", "12 días").
+nonisolated enum DayCount {
+    static func text(_ days: Int) -> String {
+        days == 1 ? "1 día" : "\(days) días"
+    }
+}

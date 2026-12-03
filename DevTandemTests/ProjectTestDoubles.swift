@@ -13,8 +13,6 @@ import Foundation
 final class FakeProjectRepository: ProjectRepository {
     var createResult: Result<String, RemoteDataError> = .success("proyecto-nuevo")
     var takeError: RemoteDataError?
-    var evaluateError: RemoteDataError?
-    private(set) var evaluations: [(projectId: String, mentorId: String, mentorName: String, techStack: [String])] = []
     private(set) var createdRecords: [ProjectRecord] = []
     private(set) var takes: [(projectId: String, juniorId: String, juniorName: String)] = []
     private(set) var requestedQueries: [ProjectQuery] = []
@@ -33,11 +31,6 @@ final class FakeProjectRepository: ProjectRepository {
         let (stream, continuation) = AsyncStream<ProjectListEvent>.makeStream()
         continuations.append(continuation)
         return stream
-    }
-
-    func evaluate(projectId: String, mentorId: String, mentorName: String, techStack: [String]) async throws(RemoteDataError) {
-        evaluations.append((projectId, mentorId, mentorName, techStack))
-        if let evaluateError { throw evaluateError }
     }
 
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {
@@ -63,23 +56,26 @@ enum ProjectFixtures {
         status: ProjectStatus = .open,
         techStack: [String] = ["swift"],
         createdAt: TimeInterval = 1_700_000_000,
-        milestones: [Milestone] = [Milestone(title: "Hito", description: "", amount: 100, status: .funded)]
+        milestones: [Milestone] = [Milestone(title: "Hito", complexity: .medium, estimatedDays: 5, amount: 100, escrowStatus: .funded)]
     ) -> Project {
-        Project(id: id, record: ProjectRecord(
+        let hasMentor = status.requiresMentor
+        return Project(id: id, record: ProjectRecord(
             clientId: "uid-cliente",
             clientName: "Rosa Quispe",
             company: "Panadería Santa Rosita",
             title: "Proyecto \(id)",
             description: "Descripción",
+            referenceBudget: 1_000,
             status: status,
             createdAt: Date(timeIntervalSince1970: createdAt),
-            mentorId: status == .open ? nil : "uid-mentor",
-            mentorName: status == .open ? nil : "Carmen Rojas",
-            techStack: status == .open ? [] : techStack,
+            mentorId: hasMentor ? "uid-mentor" : nil,
+            mentorName: hasMentor ? "Carmen Rojas" : nil,
+            techStack: hasMentor ? techStack : [],
+            price: hasMentor ? milestones.reduce(0) { $0 + $1.amount } : nil,
+            milestones: hasMentor ? milestones : [],
             juniorId: status.requiresJunior ? "uid-junior" : nil,
             juniorName: status.requiresJunior ? "Diego Mamani" : nil,
-            takenAt: status.requiresJunior ? Date(timeIntervalSince1970: createdAt + 60) : nil,
-            milestones: milestones
+            takenAt: status.requiresJunior ? Date(timeIntervalSince1970: createdAt + 60) : nil
         ))
     }
 }

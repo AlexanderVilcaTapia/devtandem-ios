@@ -15,9 +15,18 @@ struct ProjectValidatorTests {
         var form = ProjectForm()
         form.title = "  Tienda en línea  "
         form.description = " Catálogo y pedidos por WhatsApp "
+        form.referenceBudget = " S/ 1500 "
+        return form
+    }
+
+    /// Propuesta válida: los hitos ahora los propone el senior.
+    private func validProposal() -> ProposalForm {
+        var form = ProposalForm()
+        form.techStack = ["firebase", "swiftui"]
+        form.message = "  Lo armo con SwiftUI y Firebase.  "
         form.milestones = [
-            MilestoneForm(title: " Catálogo ", description: "", amount: "600"),
-            MilestoneForm(title: "Pedidos", description: " Carrito ", amount: "S/ 900")
+            MilestonePlanForm(title: " Catálogo ", complexity: .low, estimatedDays: "4", amount: "600"),
+            MilestonePlanForm(title: "Pedidos", complexity: .high, estimatedDays: " 9 ", amount: "S/ 900")
         ]
         return form
     }
@@ -25,6 +34,15 @@ struct ProjectValidatorTests {
     private func errors(_ form: ProjectForm) -> [ProjectValidationError] {
         do throws(ProjectFormValidationError) {
             _ = try ProjectValidator.validate(form)
+            return []
+        } catch {
+            return error.errors
+        }
+    }
+
+    private func errors(_ form: ProposalForm) -> [ProjectValidationError] {
+        do throws(ProjectFormValidationError) {
+            _ = try ProposalValidator.validate(form)
             return []
         } catch {
             return error.errors
@@ -39,13 +57,20 @@ struct ProjectValidatorTests {
 
         #expect(project.title == "Tienda en línea")
         #expect(project.description == "Catálogo y pedidos por WhatsApp")
-        #expect(project.milestones.map(\.title) == ["Catálogo", "Pedidos"])
-        #expect(project.milestones.map(\.description) == ["", "Carrito"])
-        #expect(project.milestones.map(\.amount) == [600, 900])
-        #expect(project.totalAmount == 1_500)
+        #expect(project.referenceBudget == 1_500)
+
+        let proposal = try ProposalValidator.validate(validProposal())
+        #expect(proposal.message == "Lo armo con SwiftUI y Firebase.")
+        #expect(proposal.techStack == TechnologyBank.sortedIDs(["firebase", "swiftui"]))
+        #expect(proposal.milestones.map(\.title) == ["Catálogo", "Pedidos"])
+        #expect(proposal.milestones.map(\.complexity) == [.low, .high])
+        #expect(proposal.milestones.map(\.estimatedDays) == [4, 9])
+        #expect(proposal.milestones.map(\.amount) == [600, 900])
+        #expect(proposal.price == 1_500)
+        #expect(proposal.totalDays == 13)
     }
 
-    @Test("El registro creado está abierto, sin junior y con todos los hitos en custodia")
+    @Test("El registro creado está abierto, sin senior, sin hitos y sin junior")
     func makeRecord() throws {
         let project = try ProjectValidator.validate(validForm())
         let date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -53,10 +78,11 @@ struct ProjectValidatorTests {
 
         #expect(record.status == .open)
         #expect(record.juniorId == nil && record.juniorName == nil && record.takenAt == nil)
-        #expect(record.milestones.allSatisfy { $0.status == .funded })
+        #expect(record.mentorId == nil && record.price == nil && record.techStack.isEmpty)
+        #expect(record.milestones.isEmpty)
         #expect(record.clientId == "uid" && record.clientName == "Rosa" && record.company == "Bodega")
         #expect(record.createdAt == date)
-        #expect(record.totalAmount == 1_500)
+        #expect(record.referenceBudget == 1_500)
     }
 
     // MARK: - Proyecto
@@ -81,12 +107,17 @@ struct ProjectValidatorTests {
         var form = validForm()
         form.title = String(repeating: "a", count: ProjectLimits.maximumTitleLength)
         form.description = String(repeating: "b", count: ProjectLimits.maximumDescriptionLength)
-        form.milestones = [MilestoneForm(
+        form.referenceBudget = "\(ProjectLimits.maximumReferenceBudget)"
+        _ = try ProjectValidator.validate(form)
+
+        var proposal = validProposal()
+        proposal.message = String(repeating: "m", count: ProjectLimits.maximumProposalMessageLength)
+        proposal.milestones = [MilestonePlanForm(
             title: String(repeating: "c", count: ProjectLimits.maximumMilestoneTitleLength),
-            description: String(repeating: "d", count: ProjectLimits.maximumMilestoneDescriptionLength),
+            estimatedDays: "\(ProjectLimits.maximumEstimatedDays)",
             amount: "\(ProjectLimits.maximumAmount)"
         )]
-        _ = try ProjectValidator.validate(form)
+        _ = try ProposalValidator.validate(proposal)
     }
 
     @Test("El perfil sigue aceptando hasta 15 tecnologías")
@@ -95,46 +126,42 @@ struct ProjectValidatorTests {
         #expect(try FieldValidators.validatedTechnologies(raw).count == 15)
     }
 
-    // MARK: - Hitos
+    // MARK: - Hitos de la propuesta
 
     @Test("Sin hitos o con más de cinco")
     func milestoneCount() {
-        var form = validForm()
+        var form = validProposal()
         form.milestones = []
         #expect(errors(form) == [.noMilestones])
 
-        form.milestones = (1...6).map { MilestoneForm(title: "H\($0)", amount: "100") }
+        form.milestones = (1...6).map { MilestonePlanForm(title: "H\($0)", estimatedDays: "2", amount: "100") }
         #expect(errors(form) == [.tooManyMilestones(maximum: 5)])
     }
 
     @Test("Errores de un hito llevan su posición y marcan su campo")
     func milestoneErrors() {
-        var form = validForm()
-        form.milestones[1] = MilestoneForm(
-            title: " ",
-            description: String(repeating: "x", count: ProjectLimits.maximumMilestoneDescriptionLength + 1),
-            amount: ""
-        )
+        var form = validProposal()
+        form.milestones[1] = MilestonePlanForm(title: " ", estimatedDays: "0", amount: "")
         let found = errors(form)
         #expect(found == [
             .emptyMilestoneTitle(index: 1),
-            .milestoneDescriptionTooLong(index: 1, maximum: ProjectLimits.maximumMilestoneDescriptionLength),
+            .daysOutOfRange(index: 1, minimum: 1, maximum: 365),
             .emptyAmount(index: 1)
         ])
-        #expect(found.map(\.field) == [.milestoneTitle(1), .milestoneDescription(1), .milestoneAmount(1)])
+        #expect(found.map(\.field) == [.milestoneTitle(1), .milestoneDays(1), .milestoneAmount(1)])
         #expect(found.first?.errorDescription == "Hito 2: ingresa el título.")
     }
 
     @Test("Montos que no son soles enteros", arguments: ["12.50", "1,500", "-100", "abc", "١٠٠", "99999999999999999999999"])
     func invalidAmounts(amount: String) {
-        var form = validForm()
+        var form = validProposal()
         form.milestones[0].amount = amount
         #expect(errors(form) == [.invalidAmount(index: 0)])
     }
 
     @Test("Montos fuera del rango de 50 a 20 000 soles", arguments: ["0", "49", "20001"])
     func amountsOutOfRange(amount: String) {
-        var form = validForm()
+        var form = validProposal()
         form.milestones[0].amount = amount
         #expect(errors(form) == [.amountOutOfRange(index: 0, minimum: 50, maximum: 20_000)])
     }
@@ -144,39 +171,45 @@ struct ProjectValidatorTests {
         #expect(ProjectValidator.parsedAmount(amount) == expected)
     }
 
-    // MARK: - Formulario
+    // MARK: - Formulario de la propuesta
 
     @Test("El total parcial suma solo los montos válidos y no se desborda")
     func partialTotal() {
-        var form = ProjectForm()
+        var form = ProposalForm()
         form.milestones = [
-            MilestoneForm(amount: "100"),
-            MilestoneForm(amount: "abc"),
-            MilestoneForm(amount: "9223372036854775807"),
-            MilestoneForm(amount: "9223372036854775807"),
-            MilestoneForm(amount: "250")
+            MilestonePlanForm(estimatedDays: "3", amount: "100"),
+            MilestonePlanForm(estimatedDays: "x", amount: "abc"),
+            MilestonePlanForm(estimatedDays: "9223372036854775807", amount: "9223372036854775807"),
+            MilestonePlanForm(estimatedDays: "400", amount: "9223372036854775807"),
+            MilestonePlanForm(estimatedDays: "7", amount: "250")
         ]
         #expect(form.partialTotal == 350)
+        #expect(form.partialDays == 10)
     }
 
     @Test("Se pueden agregar hitos hasta cinco y quitar mientras quede más de uno")
     func addRemoveLimits() {
-        var form = ProjectForm()
+        var form = ProposalForm()
         #expect(form.canAddMilestone)
         #expect(!form.canRemoveMilestone)
 
-        form.milestones = (1...5).map { _ in MilestoneForm() }
+        form.milestones = (1...5).map { _ in MilestonePlanForm() }
         #expect(!form.canAddMilestone)
         #expect(form.canRemoveMilestone)
     }
 
     @Test("Todos los errores juntos, en el orden de los campos")
     func allErrorsInOrder() {
-        let form = ProjectForm()
-        #expect(errors(form) == [
+        #expect(errors(ProjectForm()) == [
             .emptyTitle,
             .emptyDescription,
+            .emptyReferenceBudget
+        ])
+        #expect(errors(ProposalForm()) == [
+            .emptyTechStack,
+            .emptyMessage,
             .emptyMilestoneTitle(index: 0),
+            .emptyDays(index: 0),
             .emptyAmount(index: 0)
         ])
     }

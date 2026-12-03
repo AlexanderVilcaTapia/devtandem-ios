@@ -14,8 +14,6 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
     case permissionDenied
     /// Al tomar un proyecto: otro junior lo tomó antes o ya no está disponible.
     case projectUnavailable
-    /// Al evaluar un proyecto: otro mentor lo evaluó antes o ya no está abierto.
-    case alreadyEvaluated
     /// No hay uid de sesión (la sesión se cerró o no terminó de cargar).
     case sessionMissing
     case unexpected(code: Int)
@@ -38,12 +36,6 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
         error == .permissionDenied ? .projectUnavailable : from(error)
     }
 
-    /// Error al evaluar un proyecto: las reglas rechazan la escritura si el proyecto ya no está abierto
-    /// (otro mentor se lo asignó), así que un permiso denegado se informa como "ya asignado".
-    static func fromEvaluating(_ error: RemoteDataError) -> ProjectError {
-        error == .permissionDenied ? .alreadyEvaluated : from(error)
-    }
-
     var errorDescription: String? {
         switch self {
         case .network:
@@ -54,8 +46,6 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
             return "No tienes permiso para esta acción. Contacta al administrador de DevTándem."
         case .projectUnavailable:
             return "Este proyecto ya no está disponible: otro junior lo tomó antes."
-        case .alreadyEvaluated:
-            return "Este proyecto ya fue asignado: otro mentor lo evaluó antes."
         case .sessionMissing:
             return "Tu sesión no está activa. Cierra sesión y vuelve a ingresar."
         case .unexpected(let code):

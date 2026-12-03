@@ -7,30 +7,38 @@
 
 import Foundation
 
-/// Campo del formulario de proyecto que hay que marcar en la UI.
+/// Campo de los formularios de proyecto y de propuesta que hay que marcar en la UI.
 /// Los campos de un hito llevan su posición (0 para el primero).
 nonisolated enum ProjectFormField: Hashable {
     case title
     case description
-    case milestones
-    /// Stack de tecnologías que define el mentor al evaluar.
+    case referenceBudget
+    /// Stack de tecnologías de la propuesta del senior.
     case techStack
+    /// Mensaje de la propuesta o de la postulación.
+    case message
+    case milestones
     case milestoneTitle(Int)
-    case milestoneDescription(Int)
+    case milestoneDays(Int)
     case milestoneAmount(Int)
 }
 
-/// Un error de validación del formulario de proyecto, con su mensaje en español.
+/// Un error de validación de un proyecto, una propuesta o una postulación, con su mensaje en español.
 nonisolated enum ProjectValidationError: LocalizedError, Equatable {
     case emptyTitle
     case titleTooLong(maximum: Int)
     case emptyDescription
     case descriptionTooLong(maximum: Int)
+    case emptyReferenceBudget
+    case invalidReferenceBudget
+    case referenceBudgetOutOfRange(minimum: Int, maximum: Int)
     case noMilestones
     case tooManyMilestones(maximum: Int)
     case emptyMilestoneTitle(index: Int)
     case milestoneTitleTooLong(index: Int, maximum: Int)
-    case milestoneDescriptionTooLong(index: Int, maximum: Int)
+    case emptyDays(index: Int)
+    case invalidDays(index: Int)
+    case daysOutOfRange(index: Int, minimum: Int, maximum: Int)
     case emptyAmount(index: Int)
     case invalidAmount(index: Int)
     case amountOutOfRange(index: Int, minimum: Int, maximum: Int)
@@ -38,6 +46,8 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
     case missingIOSTechnology
     case tooManyTechnologies(maximum: Int)
     case unknownTechnology(id: String)
+    case emptyMessage
+    case messageTooLong(maximum: Int)
 
     var field: ProjectFormField {
         switch self {
@@ -45,16 +55,20 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return .title
         case .emptyDescription, .descriptionTooLong:
             return .description
+        case .emptyReferenceBudget, .invalidReferenceBudget, .referenceBudgetOutOfRange:
+            return .referenceBudget
         case .noMilestones, .tooManyMilestones:
             return .milestones
         case .emptyMilestoneTitle(let index), .milestoneTitleTooLong(let index, _):
             return .milestoneTitle(index)
-        case .milestoneDescriptionTooLong(let index, _):
-            return .milestoneDescription(index)
+        case .emptyDays(let index), .invalidDays(let index), .daysOutOfRange(let index, _, _):
+            return .milestoneDays(index)
         case .emptyAmount(let index), .invalidAmount(let index), .amountOutOfRange(let index, _, _):
             return .milestoneAmount(index)
         case .emptyTechStack, .missingIOSTechnology, .tooManyTechnologies, .unknownTechnology:
             return .techStack
+        case .emptyMessage, .messageTooLong:
+            return .message
         }
     }
 
@@ -68,16 +82,26 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return "Describe qué necesitas en el proyecto."
         case .descriptionTooLong(let maximum):
             return "La descripción admite hasta \(maximum) caracteres."
+        case .emptyReferenceBudget:
+            return "Ingresa un presupuesto de referencia en soles."
+        case .invalidReferenceBudget:
+            return "Ingresa el presupuesto en soles enteros, solo con números (sin decimales)."
+        case .referenceBudgetOutOfRange(let minimum, let maximum):
+            return "El presupuesto de referencia debe estar entre S/ \(minimum) y S/ \(maximum)."
         case .noMilestones:
             return "Agrega al menos un hito."
         case .tooManyMilestones(let maximum):
-            return "Un proyecto admite como máximo \(maximum) hitos."
+            return "Una propuesta admite como máximo \(maximum) hitos."
         case .emptyMilestoneTitle(let index):
             return "Hito \(index + 1): ingresa el título."
         case .milestoneTitleTooLong(let index, let maximum):
             return "Hito \(index + 1): el título admite hasta \(maximum) caracteres."
-        case .milestoneDescriptionTooLong(let index, let maximum):
-            return "Hito \(index + 1): la descripción admite hasta \(maximum) caracteres."
+        case .emptyDays(let index):
+            return "Hito \(index + 1): ingresa los días estimados."
+        case .invalidDays(let index):
+            return "Hito \(index + 1): ingresa los días como un número entero."
+        case .daysOutOfRange(let index, let minimum, let maximum):
+            return "Hito \(index + 1): los días deben estar entre \(minimum) y \(maximum)."
         case .emptyAmount(let index):
             return "Hito \(index + 1): ingresa el monto en soles."
         case .invalidAmount(let index):
@@ -92,11 +116,15 @@ nonisolated enum ProjectValidationError: LocalizedError, Equatable {
             return "Elige como máximo \(maximum) tecnologías."
         case .unknownTechnology:
             return "Hay una tecnología que no está en el banco de DevTándem."
+        case .emptyMessage:
+            return "Escribe un mensaje para el cliente."
+        case .messageTooLong(let maximum):
+            return "El mensaje admite hasta \(maximum) caracteres."
         }
     }
 }
 
-/// Resultado fallido de validar el formulario: todos los errores, en el orden de los campos.
+/// Resultado fallido de validar un formulario: todos los errores, en el orden de los campos.
 /// La UI muestra el mensaje del primero y marca todos los campos de `fields`.
 nonisolated struct ProjectFormValidationError: LocalizedError, Equatable {
     /// Nunca está vacío: solo se lanza cuando hay al menos un error.
@@ -107,8 +135,8 @@ nonisolated struct ProjectFormValidationError: LocalizedError, Equatable {
     var errorDescription: String? { errors.first?.errorDescription }
 }
 
-/// Valida el formulario de un proyecto nuevo. Revisa todos los campos y lanza
-/// `ProjectFormValidationError` con todos los errores.
+/// Valida el formulario de un proyecto nuevo y ofrece las piezas que reutiliza `ProposalValidator`
+/// (stack, hitos y números enteros).
 nonisolated enum ProjectValidator {
 
     static func validate(_ form: ProjectForm) throws(ProjectFormValidationError) -> ValidatedProject {
@@ -128,31 +156,31 @@ nonisolated enum ProjectValidator {
             errors.append(.descriptionTooLong(maximum: ProjectLimits.maximumDescriptionLength))
         }
 
-        if form.milestones.isEmpty {
-            errors.append(.noMilestones)
-        } else if form.milestones.count > ProjectLimits.maximumMilestones {
-            errors.append(.tooManyMilestones(maximum: ProjectLimits.maximumMilestones))
-        }
-
-        var milestones: [ValidatedProject.ValidatedMilestone] = []
-        for (index, milestone) in form.milestones.prefix(ProjectLimits.maximumMilestones).enumerated() {
-            if let valid = validateMilestone(milestone, index: index, errors: &errors) {
-                milestones.append(valid)
+        var referenceBudget = 0
+        if trimmed(form.referenceBudget).isEmpty {
+            errors.append(.emptyReferenceBudget)
+        } else if let parsed = parsedAmount(form.referenceBudget) {
+            let range = ProjectLimits.minimumReferenceBudget...ProjectLimits.maximumReferenceBudget
+            if range.contains(parsed) {
+                referenceBudget = parsed
+            } else {
+                errors.append(.referenceBudgetOutOfRange(
+                    minimum: ProjectLimits.minimumReferenceBudget,
+                    maximum: ProjectLimits.maximumReferenceBudget
+                ))
             }
+        } else {
+            errors.append(.invalidReferenceBudget)
         }
 
         guard errors.isEmpty else {
             throw ProjectFormValidationError(errors: errors)
         }
-        return ValidatedProject(
-            title: title,
-            description: description,
-            milestones: milestones
-        )
+        return ValidatedProject(title: title, description: description, referenceBudget: referenceBudget)
     }
 
-    /// Stack que define el mentor: ids del banco, sin repetir, entre 1 y 8, con al menos una tecnología iOS.
-    /// Devuelve los ids en el orden del banco, listos para `ProjectRepository.evaluate`.
+    /// Stack de la propuesta: ids del banco, sin repetir, entre 1 y 8, con al menos una tecnología iOS.
+    /// Devuelve los ids en el orden del banco.
     static func validateTechStack(_ ids: [String]) throws(ProjectValidationError) -> [String] {
         var unique: [String] = []
         for id in ids where !unique.contains(id) {
@@ -167,24 +195,50 @@ nonisolated enum ProjectValidator {
         return TechnologyBank.sortedIDs(unique)
     }
 
+    /// Mensaje recortado: obligatorio o no, con un largo máximo. Agrega el error y devuelve nil si no es válido.
+    static func validateMessage(
+        _ raw: String,
+        required: Bool,
+        maximum: Int,
+        errors: inout [ProjectValidationError]
+    ) -> String? {
+        let message = trimmed(raw)
+        if required && message.isEmpty {
+            errors.append(.emptyMessage)
+            return nil
+        }
+        if FieldValidators.textLength(message) > maximum {
+            errors.append(.messageTooLong(maximum: maximum))
+            return nil
+        }
+        return message
+    }
+
     /// Monto en soles enteros: acepta espacios y un prefijo "S/" opcional; solo dígitos.
     /// Devuelve nil si no es un número entero válido.
     static func parsedAmount(_ raw: String) -> Int? {
         var text = trimmed(raw)
         if text.uppercased().hasPrefix("S/") {
-            text = trimmed(String(text.dropFirst(2)))
+            text = String(text.dropFirst(2))
         }
+        return parsedNumber(text)
+    }
+
+    /// Número entero no negativo: acepta espacios alrededor; solo dígitos ASCII.
+    static func parsedNumber(_ raw: String) -> Int? {
+        let text = trimmed(raw)
         guard !text.isEmpty, text.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
         return Int(text)
     }
 
     // MARK: - Hitos
 
-    private static func validateMilestone(
-        _ milestone: MilestoneForm,
+    /// Valida un hito de una propuesta. Agrega sus errores (con su posición) y devuelve nil si hay alguno.
+    static func validateMilestone(
+        _ milestone: MilestonePlanForm,
         index: Int,
         errors: inout [ProjectValidationError]
-    ) -> ValidatedProject.ValidatedMilestone? {
+    ) -> MilestonePlan? {
         let errorCountBefore = errors.count
 
         let title = trimmed(milestone.title)
@@ -194,12 +248,21 @@ nonisolated enum ProjectValidator {
             errors.append(.milestoneTitleTooLong(index: index, maximum: ProjectLimits.maximumMilestoneTitleLength))
         }
 
-        let description = trimmed(milestone.description)
-        if FieldValidators.textLength(description) > ProjectLimits.maximumMilestoneDescriptionLength {
-            errors.append(.milestoneDescriptionTooLong(
-                index: index,
-                maximum: ProjectLimits.maximumMilestoneDescriptionLength
-            ))
+        var days = 0
+        if trimmed(milestone.estimatedDays).isEmpty {
+            errors.append(.emptyDays(index: index))
+        } else if let parsed = parsedNumber(milestone.estimatedDays) {
+            if (ProjectLimits.minimumEstimatedDays...ProjectLimits.maximumEstimatedDays).contains(parsed) {
+                days = parsed
+            } else {
+                errors.append(.daysOutOfRange(
+                    index: index,
+                    minimum: ProjectLimits.minimumEstimatedDays,
+                    maximum: ProjectLimits.maximumEstimatedDays
+                ))
+            }
+        } else {
+            errors.append(.invalidDays(index: index))
         }
 
         var amount = 0
@@ -220,10 +283,10 @@ nonisolated enum ProjectValidator {
         }
 
         guard errors.count == errorCountBefore else { return nil }
-        return ValidatedProject.ValidatedMilestone(title: title, description: description, amount: amount)
+        return MilestonePlan(title: title, complexity: milestone.complexity, estimatedDays: days, amount: amount)
     }
 
-    private static func trimmed(_ text: String) -> String {
+    static func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

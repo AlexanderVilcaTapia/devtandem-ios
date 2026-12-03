@@ -39,7 +39,7 @@ struct NewProjectViewModelTests {
     private func fillValidForm() {
         viewModel.form.title = "Tienda en línea"
         viewModel.form.description = "Catálogo y pedidos"
-        viewModel.form.milestones = [MilestoneForm(title: "Catálogo", amount: "600")]
+        viewModel.form.referenceBudget = "1500"
     }
 
     @Test("Formulario válido: guarda el proyecto del cliente con sus datos y avisa el id")
@@ -53,7 +53,8 @@ struct NewProjectViewModelTests {
         #expect(record?.clientName == "Rosa Quispe")
         #expect(record?.company == "Panadería Santa Rosita")
         #expect(record?.status == .open)
-        #expect(record?.milestones.map(\.status) == [.funded])
+        #expect(record?.referenceBudget == 1_500)
+        #expect(record?.milestones.isEmpty == true && record?.price == nil)
         #expect(created.ids == ["proyecto-nuevo"])
         #expect(viewModel.errorMessage == nil)
         #expect(!viewModel.isSaving)
@@ -65,19 +66,19 @@ struct NewProjectViewModelTests {
 
         #expect(repository.createdRecords.isEmpty)
         #expect(viewModel.error(for: .title) == "Ingresa el título del proyecto.")
-        #expect(viewModel.error(for: .milestoneAmount(0)) != nil)
+        #expect(viewModel.error(for: .referenceBudget) != nil)
         #expect(viewModel.firstInvalidField == .title)
-        #expect(viewModel.errorMessage == "Revisa los 4 campos marcados.")
+        #expect(viewModel.errorMessage == "Revisa los 3 campos marcados.")
         #expect(created.ids.isEmpty)
     }
 
     @Test("Un solo error muestra su propio mensaje arriba")
     func singleErrorMessage() async {
         fillValidForm()
-        viewModel.form.milestones[0].amount = "10"
+        viewModel.form.referenceBudget = "10"
         await viewModel.save()
 
-        #expect(viewModel.errorMessage == "Hito 1: el monto debe estar entre S/ 50 y S/ 20000.")
+        #expect(viewModel.errorMessage == "El presupuesto de referencia debe estar entre S/ 50 y S/ 100000.")
     }
 
     @Test("Al corregir y volver a guardar, se limpian los errores")
@@ -116,31 +117,13 @@ struct NewProjectViewModelTests {
         #expect(!viewModel.isSaving)
     }
 
-    @Test("Agregar hitos llega hasta cinco y quitar deja al menos uno")
-    func addAndRemove() {
-        for _ in 0..<10 { viewModel.addMilestone() }
-        #expect(viewModel.form.milestones.count == ProjectLimits.maximumMilestones)
-
-        for milestone in viewModel.form.milestones { viewModel.removeMilestone(id: milestone.id) }
-        #expect(viewModel.form.milestones.count == 1)
-    }
-
-    @Test("Quitar un hito borra los errores de hitos, que apuntan por posición")
-    func removeClearsMilestoneErrors() async {
-        viewModel.addMilestone()
-        await viewModel.save()
-        #expect(viewModel.error(for: .milestoneAmount(1)) != nil)
-
-        viewModel.removeMilestone(id: viewModel.form.milestones[0].id)
-        #expect(viewModel.error(for: .milestoneAmount(1)) == nil)
-        #expect(viewModel.error(for: .milestoneAmount(0)) == nil)
-        #expect(viewModel.error(for: .title) != nil)
-    }
-
-    @Test("El total en vivo se muestra en soles")
+    @Test("El presupuesto en vivo se muestra en soles solo cuando es válido")
     func totalText() {
-        viewModel.form.milestones = [MilestoneForm(amount: "600"), MilestoneForm(amount: "900")]
-        #expect(viewModel.totalText.contains("S/"))
-        #expect(viewModel.totalText.contains("500"))
+        viewModel.form.referenceBudget = "1500"
+        #expect(viewModel.budgetText.contains("S/"))
+        #expect(viewModel.budgetText.contains("500"))
+
+        viewModel.form.referenceBudget = "10"
+        #expect(viewModel.budgetText.isEmpty)
     }
 }
