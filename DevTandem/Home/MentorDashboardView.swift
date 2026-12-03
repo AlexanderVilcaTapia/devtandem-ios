@@ -48,7 +48,7 @@ struct MentorDashboardView: View {
             Text("Tecnologías que revisas")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            TagCloud(tags: mentor.technologies, tint: UserRole.mentor.tint)
+            TagCloud(tags: TechnologyBank.displayNames(mentor.technologies), tint: UserRole.mentor.tint)
         }
     }
 

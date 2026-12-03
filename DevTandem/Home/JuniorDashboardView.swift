@@ -15,7 +15,7 @@ struct JuniorDashboardView: View {
     var progress: SampleJuniorProgress = SampleData.juniorProgress
 
     private var recommended: [SampleOpportunity] {
-        SampleData.recommendedOpportunities(for: junior.technologies)
+        SampleData.recommendedOpportunities(for: TechnologyBank.displayNames(junior.technologies))
     }
 
     var body: some View {
@@ -29,7 +29,7 @@ struct JuniorDashboardView: View {
 
                 SectionHeader(title: "Proyectos recomendados", subtitle: "Según las tecnologías de tu perfil")
                 ForEach(recommended) { opportunity in
-                    OpportunityCard(opportunity: opportunity, profileTechnologies: junior.technologies)
+                    OpportunityCard(opportunity: opportunity, profileTechnologies: TechnologyBank.displayNames(junior.technologies))
                 }
             }
             .padding()
@@ -49,7 +49,7 @@ struct JuniorDashboardView: View {
             Text("Tecnologías")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            TagCloud(tags: junior.technologies, tint: .brandGreen)
+            TagCloud(tags: TechnologyBank.displayNames(junior.technologies), tint: .brandGreen)
         }
     }
 

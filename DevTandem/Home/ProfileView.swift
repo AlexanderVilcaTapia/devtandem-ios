@@ -104,7 +104,7 @@ struct ProfileView: View {
             Text("Tecnologías")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            TagCloud(tags: technologies, tint: tint)
+            TagCloud(tags: TechnologyBank.displayNames(technologies), tint: tint)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)

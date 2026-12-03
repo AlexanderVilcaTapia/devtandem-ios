@@ -157,6 +157,12 @@ nonisolated enum TechnologyBank {
         return Array(search(prefix: String(key.prefix(2))).prefix(limit))
     }
 
+    /// Nombres para mostrar de una lista guardada: cada id (o nombre antiguo) se cambia por su nombre
+    /// canónico ("nodejs" → "Node.js"); lo que no está en el banco se muestra tal cual.
+    static func displayNames(_ values: [String]) -> [String] {
+        values.map { resolve($0)?.name ?? $0 }
+    }
+
     /// Ordena ids según el orden del banco (los desconocidos quedan al final, en su orden).
     static func sortedIDs<S: Sequence>(_ ids: S) -> [String] where S.Element == String {
         let order = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($1.id, $0) })
