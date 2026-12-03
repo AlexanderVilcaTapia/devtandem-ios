@@ -15,10 +15,13 @@
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
         },
         "email": {
-          ".validate": "newData.isString() && newData.val().length <= 254 && newData.val().matches(/^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z][a-z]+$/)"
+          ".validate": "newData.isString() && newData.val().length <= 254 && newData.val().matches(/^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z][a-z]+$/) && (!data.exists() || newData.val() == data.val())"
         },
         "role": {
           ".validate": "newData.isString() && newData.val().matches(/^(client|junior|mentor)$/) && (!data.exists() || newData.val() == data.val())"
+        },
+        "photoBase64": {
+          ".validate": "newData.isString() && newData.val().beginsWith('/9j/') && newData.val().length <= 40960"
         },
         "createdAt": {
           ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now) || (data.exists() && newData.val() == data.val()))"
@@ -77,7 +80,7 @@
             ".validate": "newData.isString() && newData.val().beginsWith('https://github.com/') && newData.val().length <= 58 && newData.val().replace('https://github.com/', '').length == newData.val().length - 19 && !newData.val().contains('--') && (newData.val().replace('https://github.com/', '').matches(/^[A-Za-z0-9]$/) || newData.val().replace('https://github.com/', '').matches(/^[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9]$/))"
           },
           "inviteCode": {
-            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40 && newData.val().matches(/^[A-Z0-9_-]+$/) && root.child('inviteCodes/' + newData.val()).val() == true"
+            ".validate": "(!data.exists() && newData.isString() && newData.val().length > 0 && newData.val().length <= 40 && newData.val().matches(/^[A-Z0-9_-]+$/) && root.child('inviteCodes/' + newData.val()).val() == true) || (data.exists() && newData.val() == data.val())"
           },
           "availability": {
             ".validate": "newData.isString() && newData.val().matches(/^(lessThanFiveHours|fiveToTenHours|moreThanTenHours)$/)"

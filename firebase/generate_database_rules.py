@@ -29,6 +29,12 @@ MAX_TECHNOLOGY = 30
 MAX_INVITE_CODE = 40
 GITHUB_PREFIX = "https://github.com/"
 MAX_GITHUB_USERNAME = 39
+# Foto de perfil (debe coincidir con DevTandem/Models/ProfilePhoto.swift): JPEG de hasta 30 KB en base64.
+MAX_PHOTO_BYTES = 30 * 1024
+MAX_PHOTO_BASE64 = (MAX_PHOTO_BYTES + 2) // 3 * 4
+JPEG_BASE64_PREFIX = "/9j/"
+# Después de crear el perfil, el valor no cambia (correo, rol, createdAt y código de invitación).
+UNCHANGED_AFTER_CREATE = "(!data.exists() || newData.val() == data.val())"
 
 # Proyectos (deben coincidir con ProjectLimits y ProjectQueries).
 MAX_PROJECT_TITLE = 80
@@ -336,9 +342,15 @@ def build_rules(options: dict, roles: list, project_enums: dict, technologies: t
                     "email": {
                         ".validate": f"newData.isString() && newData.val().length <= {MAX_EMAIL}"
                         " && newData.val().matches(/^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z][a-z]+$/)"
+                        f" && {UNCHANGED_AFTER_CREATE}"
                     },
                     "role": {
-                        ".validate": one_of(roles) + " && (!data.exists() || newData.val() == data.val())"
+                        ".validate": one_of(roles) + f" && {UNCHANGED_AFTER_CREATE}"
+                    },
+                    # Foto opcional: miniatura JPEG en base64. Quitarla (borrar el hijo) siempre se permite.
+                    "photoBase64": {
+                        ".validate": f"newData.isString() && newData.val().beginsWith('{JPEG_BASE64_PREFIX}')"
+                        f" && newData.val().length <= {MAX_PHOTO_BASE64}"
                     },
                     "createdAt": {
                         ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == now)"
@@ -365,10 +377,13 @@ def build_rules(options: dict, roles: list, project_enums: dict, technologies: t
                         "experience": {".validate": one_of(options["MentorExperience"])},
                         "technologies": technologies_rule(),
                         "githubURL": {".validate": github_rule()},
+                        # Al crear el perfil se valida contra /inviteCodes; después no cambia
+                        # (así un mentor puede editar su perfil aunque su código se haya retirado).
                         "inviteCode": {
-                            ".validate": text_up_to(MAX_INVITE_CODE)
+                            ".validate": "(!data.exists() && " + text_up_to(MAX_INVITE_CODE)
                             + " && newData.val().matches(/^[A-Z0-9_-]+$/)"
-                            + " && root.child('inviteCodes/' + newData.val()).val() == true"
+                            + " && root.child('inviteCodes/' + newData.val()).val() == true)"
+                            + " || (data.exists() && newData.val() == data.val())"
                         },
                         "availability": {".validate": one_of(options["ReviewAvailability"])},
                         "$other": reject_others,

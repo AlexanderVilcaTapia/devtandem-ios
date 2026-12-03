@@ -87,12 +87,21 @@ struct DatabaseRulesTests {
             #expect(try validateRule(at: [role, "technologies", "$index"]).contains("length <= \(FieldValidators.maximumTechnologyLength)"))
             #expect(try validateRule(at: [role, "githubURL"]).contains("beginsWith('\(FieldValidators.gitHubProfilePrefix)')"))
         }
+        // Foto de perfil: el mismo campo del modelo, JPEG en base64 y el mismo largo máximo.
+        let photo = try validateRule(at: [UserProfile.CodingKeys.photoBase64.rawValue])
+        #expect(photo.contains("beginsWith('\(ProfilePhoto.jpegBase64Prefix)')"))
+        #expect(photo.contains("length <= \(ProfilePhoto.maximumBase64Length)"))
     }
 
-    @Test("El código de invitación se valida contra /inviteCodes en la regla")
+    @Test("El código de invitación se valida contra /inviteCodes al crear; correo, rol, fecha y código no cambian después")
     func inviteCodeCheckedInRules() throws {
         let rule = try validateRule(at: ["mentor", "inviteCode"])
         #expect(rule.contains("root.child('inviteCodes/' + newData.val()).val() == true"))
+        #expect(rule.contains("(data.exists() && newData.val() == data.val())"))
+        for field in ["email", "role"] {
+            #expect(try validateRule(at: [field]).contains("(!data.exists() || newData.val() == data.val())"), "\(field) debe ser inmutable")
+        }
+        #expect(try validateRule(at: ["createdAt"]).contains("(data.exists() && newData.val() == data.val())"))
     }
 
     // MARK: - Proyectos
