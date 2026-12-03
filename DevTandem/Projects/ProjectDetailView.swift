@@ -38,6 +38,10 @@ struct ProjectDetailView<Actions: View>: View {
                 .accessibilityElement(children: .combine)
             }
 
+            Section("Estado") {
+                ProjectTimelineView(project: project)
+            }
+
             Section("Qué necesita el cliente") {
                 Text(project.description)
                     .fixedSize(horizontal: false, vertical: true)

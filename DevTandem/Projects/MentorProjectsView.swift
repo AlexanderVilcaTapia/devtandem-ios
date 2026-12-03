@@ -102,11 +102,12 @@ struct MentorProjectsView: View {
 }
 
 /// Detalle del proyecto para el senior: enviar su propuesta, editarla o retirarla mientras el proyecto
-/// esté abierto; si el cliente la aceptó, queda fija (vinculante).
+/// esté abierto; si el cliente la aceptó, queda fija (vinculante) y el senior elige junior entre los postulantes.
 private struct MentorProjectDetailScreen: View {
     /// Versión en vivo del proyecto (llega de las listas).
     let project: Project
     @State private var viewModel: MentorProposalViewModel
+    @State private var applicants: ApplicantsViewModel
 
     init(project: Project, repository: ProjectRepository, accountService: AccountService, mentorName: String) {
         self.project = project
@@ -116,6 +117,7 @@ private struct MentorProjectDetailScreen: View {
             accountService: accountService,
             mentorName: mentorName
         ))
+        _applicants = State(initialValue: ApplicantsViewModel(project: project, repository: repository))
     }
 
     var body: some View {
@@ -125,13 +127,24 @@ private struct MentorProjectDetailScreen: View {
                     Label("El cliente aceptó tu propuesta. Es vinculante: ya no se puede editar ni retirar.", systemImage: "checkmark.seal.fill")
                         .foregroundStyle(Color.brandGreen)
                 }
+                if project.status == .evaluated || applicants.chosenName != nil {
+                    ApplicantsSection(viewModel: applicants)
+                }
             } else if project.status == .open {
                 proposalSections
             }
         }
         .task(id: viewModel.reloadToken) { await viewModel.load() }
+        .task(id: "\(applicants.reloadToken)-\(project.status.rawValue)") {
+            // Solo el senior asignado puede leer las postulaciones, y solo importan mientras elige.
+            // El id incluye el estado: si el cliente acepta con la pantalla abierta, empieza a escuchar.
+            if viewModel.isAccepted && project.status == .evaluated {
+                await applicants.load()
+            }
+        }
         .onChange(of: project) { _, updated in
             viewModel.project = updated
+            applicants.project = updated
         }
         .sheet(item: $viewModel.editor) { editor in
             ProposalEditorView(viewModel: editor) {
