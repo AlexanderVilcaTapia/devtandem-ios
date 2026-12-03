@@ -36,7 +36,8 @@ struct HomeView: View {
         .tint(viewModel.profile.role.tint)
     }
 
-    /// Pestaña "Proyectos": el mentor evalúa proyectos abiertos. El cliente ve los suyos en el Inicio.
+    /// Pestaña "Proyectos": el mentor evalúa proyectos abiertos y el junior toma los evaluados.
+    /// El cliente ve los suyos en el Inicio.
     @ViewBuilder
     private var projectsTab: some View {
         switch viewModel.profile.details {
@@ -51,7 +52,19 @@ struct HomeView: View {
             .tabItem {
                 Label("Proyectos", systemImage: "tray.full.fill")
             }
-        case .client, .junior:
+        case .junior(let junior):
+            NavigationStack {
+                JuniorProjectsView(
+                    repository: viewModel.projectRepository,
+                    accountService: viewModel.accountService,
+                    juniorName: viewModel.profile.name,
+                    juniorTechnologies: junior.technologies
+                )
+            }
+            .tabItem {
+                Label("Proyectos", systemImage: "tray.full.fill")
+            }
+        case .client:
             EmptyView()
         }
     }
