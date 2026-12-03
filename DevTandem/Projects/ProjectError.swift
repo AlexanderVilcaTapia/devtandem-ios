@@ -14,6 +14,12 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
     case permissionDenied
     /// Al tomar un proyecto: otro junior lo tomó antes o ya no está disponible.
     case projectUnavailable
+    /// Al enviar o retirar una propuesta: el cliente ya aceptó otra y el proyecto dejó de estar abierto.
+    case notOpenAnymore
+    /// Al editar o retirar una propuesta que el cliente ya aceptó: es vinculante.
+    case proposalBinding
+    /// Al aceptar: la propuesta cambió, se retiró o el proyecto ya tiene senior.
+    case proposalChanged
     /// No hay uid de sesión (la sesión se cerró o no terminó de cargar).
     case sessionMissing
     case unexpected(code: Int)
@@ -36,6 +42,19 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
         error == .permissionDenied ? .projectUnavailable : from(error)
     }
 
+    /// Error al enviar, editar o retirar una propuesta. Las reglas rechazan la escritura si el proyecto
+    /// ya no está abierto: si la propuesta es la aceptada, es vinculante; si no, el cliente eligió otra.
+    static func fromProposalWrite(_ error: RemoteDataError, isAccepted: Bool) -> ProjectError {
+        guard error == .permissionDenied else { return from(error) }
+        return isAccepted ? .proposalBinding : .notOpenAnymore
+    }
+
+    /// Error al aceptar una propuesta: las reglas la rechazan si ya no coincide con la guardada
+    /// (el senior la editó o la retiró) o si el proyecto ya no está abierto.
+    static func fromAccepting(_ error: RemoteDataError) -> ProjectError {
+        error == .permissionDenied ? .proposalChanged : from(error)
+    }
+
     var errorDescription: String? {
         switch self {
         case .network:
@@ -46,6 +65,12 @@ nonisolated enum ProjectError: LocalizedError, Equatable {
             return "No tienes permiso para esta acción. Contacta al administrador de DevTándem."
         case .projectUnavailable:
             return "Este proyecto ya no está disponible: otro junior lo tomó antes."
+        case .notOpenAnymore:
+            return "Este proyecto ya no recibe propuestas: el cliente ya eligió a un senior."
+        case .proposalBinding:
+            return "Tu propuesta ya fue aceptada y es vinculante: no se puede editar ni retirar."
+        case .proposalChanged:
+            return "No se pudo aceptar: el senior cambió o retiró su propuesta, o el proyecto ya tiene senior. Revisa la lista actualizada e inténtalo de nuevo."
         case .sessionMissing:
             return "Tu sesión no está activa. Cierra sesión y vuelve a ingresar."
         case .unexpected(let code):

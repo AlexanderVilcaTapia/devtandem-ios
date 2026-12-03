@@ -10,20 +10,43 @@ import FirebaseDatabase
 import FirebaseSharedSwift
 import os
 
-/// Evento de una lista de proyectos en vivo.
-nonisolated enum ProjectListEvent: Equatable, Sendable {
-    /// Lista completa y actual, la más reciente primero.
-    case loaded([Project])
-    /// La lista no se pudo cargar. Con `.timeout` el listener sigue activo y puede llegar `.loaded` después.
+/// Evento de un dato en vivo (una lista de proyectos, las propuestas de un proyecto, …).
+nonisolated enum LiveEvent<Value: Equatable & Sendable>: Equatable, Sendable {
+    /// Valor completo y actual.
+    case loaded(Value)
+    /// No se pudo cargar. Con `.timeout` el listener sigue activo y puede llegar `.loaded` después.
     case failed(RemoteDataError)
 }
 
-/// Lectura y escritura de proyectos en `/projects`.
+/// Lista de proyectos en vivo, la más reciente primero.
+typealias ProjectListEvent = LiveEvent<[Project]>
+
+/// Rutas de las propuestas: `/proposals/{projectId}/{mentorId}`.
+nonisolated enum ProposalPaths {
+    static let root = "proposals"
+}
+
+/// Lectura y escritura de proyectos en `/projects` y de sus propuestas en `/proposals`.
 protocol ProjectRepository: AnyObject {
     /// Crea el proyecto y devuelve su id. `createdAt` lo pone el servidor.
     func create(_ record: ProjectRecord) async throws(RemoteDataError) -> String
     /// Lista en vivo de los proyectos de la consulta. El listener se quita al terminar el stream.
     func projects(matching query: ProjectQuery) -> AsyncStream<ProjectListEvent>
+
+    // MARK: Propuestas
+
+    /// Propuestas de un proyecto en vivo, de la más barata a la más cara. Solo el cliente dueño puede leerlas.
+    func proposals(forProject projectId: String) -> AsyncStream<LiveEvent<[Proposal]>>
+    /// Propuesta de un senior en vivo (nil si no envió ninguna o la retiró).
+    func proposal(forProject projectId: String, mentorId: String) -> AsyncStream<LiveEvent<Proposal?>>
+    /// Envía o reemplaza la propuesta del senior. `updatedAt` lo pone el servidor; `createdAt` también
+    /// si `isNew`, y si no, se conserva el del registro (las reglas no dejan cambiarlo).
+    func submitProposal(_ record: ProposalRecord, projectId: String, mentorId: String, isNew: Bool) async throws(RemoteDataError)
+    /// Retira (borra) la propuesta. Las reglas lo rechazan si el proyecto ya no está abierto.
+    func withdrawProposal(projectId: String, mentorId: String) async throws(RemoteDataError)
+    /// El cliente acepta la propuesta: el proyecto pasa a `evaluated` con el senior, el stack, el precio
+    /// y los hitos de la propuesta. Las reglas comparan cada dato con la propuesta guardada.
+    func acceptProposal(_ proposal: Proposal) async throws(RemoteDataError)
     /// El junior toma un proyecto evaluado. Las reglas rechazan la escritura si ya no está evaluado.
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError)
 }
@@ -56,19 +79,7 @@ final class RealtimeProjectRepository: ProjectRepository {
             throw .unexpected(code: -1)
         }
 
-        var payload: [String: Any]
-        do {
-            guard let encoded = try Database.Encoder().encode(record) as? [String: Any] else {
-                logger.error("El proyecto no se codificó como diccionario")
-                throw RemoteDataError.unexpected(code: -1)
-            }
-            payload = encoded
-        } catch let error as RemoteDataError {
-            throw error
-        } catch {
-            logger.error("No se pudo codificar el proyecto: \(String(describing: type(of: error)), privacy: .public)")
-            throw .unexpected(code: -1)
-        }
+        var payload = try encodedDictionary(record, what: "el proyecto")
         // La fecha de creación la pone el servidor (las reglas exigen createdAt == now).
         payload[ProjectRecord.CodingKeys.createdAt.rawValue] = ServerValue.timestamp()
 
@@ -77,6 +88,114 @@ final class RealtimeProjectRepository: ProjectRepository {
         }
         try handle(outcome, operation: "create")
         return projectId
+    }
+
+    // MARK: - Propuestas
+
+    private func proposalReference(projectId: String, mentorId: String) -> DatabaseReference {
+        database.reference(withPath: ProposalPaths.root).child(projectId).child(mentorId)
+    }
+
+    func submitProposal(_ record: ProposalRecord, projectId: String, mentorId: String, isNew: Bool) async throws(RemoteDataError) {
+        var payload = try encodedDictionary(record, what: "la propuesta")
+        // Las reglas exigen updatedAt == now, y createdAt == now solo al crearla (después no cambia).
+        payload[ProposalRecord.CodingKeys.updatedAt.rawValue] = ServerValue.timestamp()
+        if isNew {
+            payload[ProposalRecord.CodingKeys.createdAt.rawValue] = ServerValue.timestamp()
+        }
+        let reference = proposalReference(projectId: projectId, mentorId: mentorId)
+        // setValue reemplaza el nodo completo: un hito quitado al editar desaparece.
+        let outcome = await perform { completion in
+            reference.setValue(payload) { error, _ in completion(error) }
+        }
+        try handle(outcome, operation: isNew ? "submitProposal" : "editProposal")
+    }
+
+    func withdrawProposal(projectId: String, mentorId: String) async throws(RemoteDataError) {
+        let reference = proposalReference(projectId: projectId, mentorId: mentorId)
+        let outcome = await perform { completion in
+            reference.removeValue { error, _ in completion(error) }
+        }
+        try handle(outcome, operation: "withdrawProposal")
+    }
+
+    func acceptProposal(_ proposal: Proposal) async throws(RemoteDataError) {
+        var milestones: [String: Any] = [:]
+        for (index, plan) in proposal.milestones.enumerated() {
+            milestones[ContractKey.milestone(index).stringValue] = try encodedDictionary(
+                Milestone(plan: plan, escrowStatus: .funded),
+                what: "un hito"
+            )
+        }
+        typealias Keys = ProjectRecord.CodingKeys
+        // updateChildValues reemplaza techStack y milestones completos y deja intactos los demás campos.
+        let values: [String: Any] = [
+            Keys.status.rawValue: ProjectStatus.evaluated.rawValue,
+            Keys.mentorId.rawValue: proposal.mentorId,
+            Keys.mentorName.rawValue: proposal.mentorName,
+            Keys.techStack.rawValue: ContractCoding.technologyMap(proposal.techStack),
+            Keys.price.rawValue: proposal.price,
+            Keys.milestones.rawValue: milestones
+        ]
+        let reference = projectsReference.child(proposal.projectId)
+        let outcome = await perform { completion in
+            reference.updateChildValues(values) { error, _ in completion(error) }
+        }
+        try handle(outcome, operation: "acceptProposal")
+    }
+
+    func proposals(forProject projectId: String) -> AsyncStream<LiveEvent<[Proposal]>> {
+        let reference = database.reference(withPath: ProposalPaths.root).child(projectId)
+        return observe(reference, what: "propuestas") { snapshot, logger in
+            Self.decodeProposals(snapshot, projectId: projectId, logger: logger)
+        }
+    }
+
+    func proposal(forProject projectId: String, mentorId: String) -> AsyncStream<LiveEvent<Proposal?>> {
+        let reference = proposalReference(projectId: projectId, mentorId: mentorId)
+        return observe(reference, what: "propuesta propia") { snapshot, logger in
+            guard snapshot.exists() else { return nil }
+            do {
+                return Proposal(projectId: projectId, mentorId: mentorId, record: try snapshot.data(as: ProposalRecord.self))
+            } catch {
+                logger.error("La propuesta propia no se pudo decodificar")
+                return nil
+            }
+        }
+    }
+
+    /// Propuestas de la más barata a la más cara (a igual precio, la de menos días).
+    /// Una propuesta que no se puede decodificar se omite y se registra, sin tumbar la lista.
+    nonisolated private static func decodeProposals(_ snapshot: DataSnapshot, projectId: String, logger: Logger) -> [Proposal] {
+        var proposals: [Proposal] = []
+        var skipped = 0
+        for case let child as DataSnapshot in snapshot.children.allObjects {
+            do {
+                proposals.append(Proposal(projectId: projectId, mentorId: child.key, record: try child.data(as: ProposalRecord.self)))
+            } catch {
+                skipped += 1
+            }
+        }
+        if skipped > 0 {
+            logger.error("Se omitieron \(skipped, privacy: .public) propuestas que no se pudieron decodificar")
+        }
+        return proposals.sorted { ($0.price, $0.totalDays) < ($1.price, $1.totalDays) }
+    }
+
+    /// Codifica un valor como diccionario para escribirlo en Realtime Database.
+    private func encodedDictionary<Value: Encodable>(_ value: Value, what: String) throws(RemoteDataError) -> [String: Any] {
+        do {
+            guard let encoded = try Database.Encoder().encode(value) as? [String: Any] else {
+                logger.error("\(what, privacy: .public) no se codificó como diccionario")
+                throw RemoteDataError.unexpected(code: -1)
+            }
+            return encoded
+        } catch let error as RemoteDataError {
+            throw error
+        } catch {
+            logger.error("No se pudo codificar \(what, privacy: .public): \(String(describing: type(of: error)), privacy: .public)")
+            throw .unexpected(code: -1)
+        }
     }
 
     // MARK: - Tomar (junior)
@@ -134,7 +253,7 @@ final class RealtimeProjectRepository: ProjectRepository {
         }
     }
 
-    // MARK: - Listas en vivo
+    // MARK: - Datos en vivo
 
     func projects(matching query: ProjectQuery) -> AsyncStream<ProjectListEvent> {
         var databaseQuery = projectsReference
@@ -143,7 +262,20 @@ final class RealtimeProjectRepository: ProjectRepository {
         if let limit = query.limitToFirst {
             databaseQuery = databaseQuery.queryLimited(toFirst: UInt(limit))
         }
-        let observed = ObservedQuery(databaseQuery)
+        return observe(databaseQuery, what: "proyectos") { snapshot, logger in
+            Self.decodeProjects(snapshot, logger: logger)
+        }
+    }
+
+    /// Escucha la consulta y emite su valor decodificado cada vez que cambia.
+    /// Si la primera respuesta no llega a tiempo emite `.timeout`, pero el listener sigue activo.
+    /// El listener se quita al terminar el stream.
+    private func observe<Value>(
+        _ query: DatabaseQuery,
+        what: String,
+        decode: @escaping @Sendable (DataSnapshot, Logger) -> Value
+    ) -> AsyncStream<LiveEvent<Value>> {
+        let observed = ObservedQuery(query)
         let timeout = timeout
         let logger = logger
 
@@ -152,12 +284,12 @@ final class RealtimeProjectRepository: ProjectRepository {
             let handle = observed.query.observe(.value, with: { snapshot in
                 firstEvent.mark()
                 // Se decodifica aquí: DataSnapshot no es Sendable y no debe salir del callback.
-                continuation.yield(.loaded(Self.decodeProjects(snapshot, logger: logger)))
+                continuation.yield(.loaded(decode(snapshot, logger)))
             }, withCancel: { error in
                 // Firebase quita el listener al cancelarlo (por ejemplo, si las reglas niegan la lectura).
                 firstEvent.mark()
                 let nsError = error as NSError
-                logger.error("Listener de proyectos cancelado: \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public)")
+                logger.error("Listener de \(what, privacy: .public) cancelado: \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public)")
                 continuation.yield(.failed(RemoteDataError.fromDatabaseError(error)))
                 continuation.finish()
             })
@@ -165,7 +297,7 @@ final class RealtimeProjectRepository: ProjectRepository {
 
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                 if !firstEvent.isMarked {
-                    logger.error("La lista de proyectos no llegó en \(timeout, privacy: .public) s")
+                    logger.error("Los datos de \(what, privacy: .public) no llegaron en \(timeout, privacy: .public) s")
                     continuation.yield(.failed(.timeout))
                 }
             }
@@ -178,7 +310,7 @@ final class RealtimeProjectRepository: ProjectRepository {
 
     /// Convierte el resultado de la consulta en proyectos, del más reciente al más antiguo.
     /// Un proyecto que no se puede decodificar se omite y se registra, sin tumbar la lista.
-    private static func decodeProjects(_ snapshot: DataSnapshot, logger: Logger) -> [Project] {
+    nonisolated private static func decodeProjects(_ snapshot: DataSnapshot, logger: Logger) -> [Project] {
         var projects: [Project] = []
         var skipped = 0
         for case let child as DataSnapshot in snapshot.children.allObjects {

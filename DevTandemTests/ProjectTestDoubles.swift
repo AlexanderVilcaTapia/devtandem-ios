@@ -38,6 +38,20 @@ final class FakeProjectRepository: ProjectRepository {
         if let takeError { throw takeError }
     }
 
+    func proposals(forProject projectId: String) -> AsyncStream<LiveEvent<[Proposal]>> {
+        AsyncStream { $0.finish() }
+    }
+
+    func proposal(forProject projectId: String, mentorId: String) -> AsyncStream<LiveEvent<Proposal?>> {
+        AsyncStream { $0.finish() }
+    }
+
+    func submitProposal(_ record: ProposalRecord, projectId: String, mentorId: String, isNew: Bool) async throws(RemoteDataError) {}
+
+    func withdrawProposal(projectId: String, mentorId: String) async throws(RemoteDataError) {}
+
+    func acceptProposal(_ proposal: Proposal) async throws(RemoteDataError) {}
+
     /// Emite un evento en el último stream pedido.
     func emit(_ event: ProjectListEvent) {
         continuations.last?.yield(event)

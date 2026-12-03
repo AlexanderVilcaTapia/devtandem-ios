@@ -103,6 +103,56 @@ final class PreviewProjectRepository: ProjectRepository {
     }
 
     func take(projectId: String, juniorId: String, juniorName: String) async throws(RemoteDataError) {}
+
+    func proposals(forProject projectId: String) -> AsyncStream<LiveEvent<[Proposal]>> {
+        let proposals = Proposal.previewProposals(projectId: projectId)
+        return AsyncStream { continuation in
+            continuation.yield(.loaded(proposals))
+        }
+    }
+
+    func proposal(forProject projectId: String, mentorId: String) -> AsyncStream<LiveEvent<Proposal?>> {
+        AsyncStream { continuation in
+            continuation.yield(.loaded(nil))
+        }
+    }
+
+    func submitProposal(_ record: ProposalRecord, projectId: String, mentorId: String, isNew: Bool) async throws(RemoteDataError) {}
+
+    func withdrawProposal(projectId: String, mentorId: String) async throws(RemoteDataError) {}
+
+    func acceptProposal(_ proposal: Proposal) async throws(RemoteDataError) {}
+}
+
+extension Proposal {
+    /// Propuestas ficticias para los #Preview, de la más barata a la más cara.
+    static func previewProposals(projectId: String) -> [Proposal] {
+        [
+            Proposal(projectId: projectId, mentorId: "uid-mentor-1", record: ProposalRecord(
+                mentorName: "Carmen Rojas",
+                message: "Lo resuelvo con SwiftUI y Firebase; el junior empieza por el formulario.",
+                techStack: ["swift", "swiftui", "firebase"],
+                milestones: [
+                    MilestonePlan(title: "Diseño y formulario", complexity: .low, estimatedDays: 5, amount: 300),
+                    MilestonePlan(title: "Confirmación por correo", complexity: .medium, estimatedDays: 6, amount: 400)
+                ],
+                createdAt: Date(timeIntervalSince1970: 1_790_300_000),
+                updatedAt: Date(timeIntervalSince1970: 1_790_300_000)
+            )),
+            Proposal(projectId: projectId, mentorId: "uid-mentor-2", record: ProposalRecord(
+                mentorName: "Lucía Paredes",
+                message: "Propongo UIKit con un backend en Node.js para las reservas.",
+                techStack: ["swift", "uikit", "nodejs"],
+                milestones: [
+                    MilestonePlan(title: "Maqueta", complexity: .low, estimatedDays: 4, amount: 250),
+                    MilestonePlan(title: "API de reservas", complexity: .high, estimatedDays: 10, amount: 500),
+                    MilestonePlan(title: "Pruebas y publicación", complexity: .medium, estimatedDays: 4, amount: 200)
+                ],
+                createdAt: Date(timeIntervalSince1970: 1_790_310_000),
+                updatedAt: Date(timeIntervalSince1970: 1_790_310_000)
+            ))
+        ].sorted { $0.price < $1.price }
+    }
 }
 
 extension Project {

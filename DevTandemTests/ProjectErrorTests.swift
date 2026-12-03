@@ -21,15 +21,23 @@ struct ProjectErrorTests {
         #expect(ProjectError.from(remote) == expected)
     }
 
-    @Test("Al tomar un proyecto, el permiso denegado significa que ya no está disponible")
+    @Test("El permiso denegado se traduce según la operación: tomar, proponer o aceptar")
     func takingPermissionDenied() {
         #expect(ProjectError.fromTaking(.permissionDenied) == .projectUnavailable)
         #expect(ProjectError.fromTaking(.network) == .network)
         #expect(ProjectError.fromTaking(.timeout) == .timeout)
+
+        // Propuestas: el permiso denegado depende de si la propuesta ya fue aceptada.
+        #expect(ProjectError.fromProposalWrite(.permissionDenied, isAccepted: false) == .notOpenAnymore)
+        #expect(ProjectError.fromProposalWrite(.permissionDenied, isAccepted: true) == .proposalBinding)
+        #expect(ProjectError.fromProposalWrite(.network, isAccepted: true) == .network)
+        #expect(ProjectError.fromAccepting(.permissionDenied) == .proposalChanged)
+        #expect(ProjectError.fromAccepting(.timeout) == .timeout)
     }
 
     @Test("Todos los errores tienen mensaje en español sin datos técnicos de Firebase", arguments: [
-        ProjectError.network, .timeout, .permissionDenied, .projectUnavailable, .sessionMissing, .unexpected(code: 3)
+        ProjectError.network, .timeout, .permissionDenied, .projectUnavailable, .notOpenAnymore, .proposalBinding,
+        .proposalChanged, .sessionMissing, .unexpected(code: 3)
     ])
     func messages(error: ProjectError) throws {
         let message = try #require(error.errorDescription)
